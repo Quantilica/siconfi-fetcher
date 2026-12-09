@@ -532,6 +532,7 @@ def executar_msc(
                             )
                         resultado.unidades += 1
                         resultado.linhas += len(rows)
+                        logger.debug("MSC %s: %d linhas", unidade.chave, len(rows))
                     if falhou:
                         checkpoint.salvar(agora_fn())
                         falhas_seguidas += 1
