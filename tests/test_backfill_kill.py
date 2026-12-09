@@ -94,7 +94,7 @@ def _unidades_pedidas(api: Api) -> list[tuple[str, ...]]:
     return [tuple(sorted(p.items())) for e, p in api.pedidos if e.startswith("msc_")]
 
 
-def _confere(api: Api, saida: Path) -> None:
+def _confere(api: Api, saida: Path, max_repetidas: int = 3) -> None:
     assert linhas_do_bruto(saida, DATASETS) == _esperado()
     assert list((saida / ".backfill" / "msc").glob("*.jsonl")) == []
     checkpoint = json.loads((saida / ".backfill" / "msc.json").read_text())
@@ -102,9 +102,9 @@ def _confere(api: Api, saida: Path) -> None:
     assert checkpoint["failed"] == {}
     pedidas = _unidades_pedidas(api)
     # o que foi pedido duas vezes é, no máximo, o que estava em voo quando o kill
-    # chegou (3 consultas em paralelo)
+    # chegou (3 consultas em paralelo), mais a unidade da linha cortada, se houver
     repetidas = len(pedidas) - len(set(pedidas))
-    assert repetidas <= 3, repetidas
+    assert repetidas <= max_repetidas, repetidas
     assert len(set(pedidas)) == UNIDADES
 
 
@@ -154,7 +154,7 @@ def test_kill_9_com_linha_do_jornal_pela_metade(servidor: Api, tmp_path: Path) -
 
     fim = _terminar(servidor, saida)
     assert fim.returncode == 0, fim.stdout + fim.stderr
-    _confere(servidor, saida)
+    _confere(servidor, saida, max_repetidas=4)
 
 
 def test_sigterm_para_limpo_e_retoma(servidor: Api, tmp_path: Path) -> None:
