@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import resource
+import signal
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -20,7 +21,6 @@ from quantilica.core.sync import FreshnessPolicy
 
 from .backfill import (
     FonteIndisponivel,
-    Interrompido,
     Parada,
     ResultadoBackfill,
     executar_msc,
@@ -447,12 +447,12 @@ def backfill(
                 workers=workers,
                 api_factory=fetcher.api_por_thread,
             )
-    except Interrompido:
-        resultado.motivo_da_parada = "sinal"
-        codigo = 130 if parada.sinal == 2 else 0
     except FonteIndisponivel as exc:
         console.print(f"[red]Fonte indisponível:[/red] {exc}")
+        resultado = exc.resultado or resultado
         codigo = 1
+    if resultado.motivo_da_parada == "sinal" and parada.sinal == signal.SIGINT:
+        codigo = 130
     resumo = _resumo(resultado, saida)
     console.print_json(json.dumps(resumo))
     if resumo_json is not None:

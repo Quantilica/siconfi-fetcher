@@ -52,7 +52,7 @@ from typing import Any
 
 from quantilica.core.exceptions import FetchError
 
-from .bruto import gravar_versao
+from .bruto import gravar_versao, texto_da_linha
 from .client import SiconfiApi
 from .coleta import Ente, consulta_msc
 from .constants import MSC_ANO_INICIO, MSC_CLASSES, SOURCE_ID
@@ -90,7 +90,12 @@ class Interrompido(BaseException):
 
 
 class FonteIndisponivel(Exception):
-    """Falhas seguidas demais: a API está fora do ar ou recusando."""
+    """Falhas seguidas demais: a API está fora do ar ou recusando.
+
+    ``resultado`` traz o que a execução fez até parar.
+    """
+
+    resultado: ResultadoBackfill | None = None
 
 
 @dataclass(frozen=True)
@@ -195,9 +200,16 @@ class Jornal:
         """``chave -> linhas`` das unidades concluídas (a última gravação vale)."""
         return {chave: len(rows) for chave, rows, _ in self._registros()}
 
-    def registros(self) -> dict[str, list[dict[str, Any]]]:
-        """``chave -> linhas`` (a última gravação de cada unidade vale)."""
-        return {chave: rows for chave, rows, _ in self._registros()}
+    def textos(self) -> dict[str, list[str]]:
+        """``chave -> linhas em texto JSON`` (a última gravação de cada unidade vale).
+
+        Cada registro é lido, convertido em texto e solto: na memória fica só o texto
+        das linhas (uma ordem de grandeza menos que os objetos de uma carga grande).
+        """
+        saida: dict[str, list[str]] = {}
+        for chave, rows, _ in self._registros():
+            saida[chave] = [texto_da_linha(r) for r in rows]
+        return saida
 
     def acrescentar(self, chave: str, rows: list[dict[str, Any]]) -> int:
         """Grava a unidade de uma vez, com ``fsync``; devolve os bytes."""
@@ -413,16 +425,18 @@ def _consolidar(
     agora: dt.datetime,
 ) -> None:
     """Grava os brutos de um (ente, ano) a partir do jornal (uma versão por dataset)."""
-    por_dataset: dict[str, list[dict[str, Any]]] = {
+    por_dataset: dict[str, list[str]] = {
         DATASET_MOVIMENTO: [],
         DATASET_SALDO_INICIAL: [],
     }
-    for chave, rows in jornal.registros().items():
+    registros = jornal.textos()
+    for chave in list(registros):
         tipo = chave.rsplit(":", 1)[1]
         alvo = DATASET_MOVIMENTO if tipo == MOVIMENTO else DATASET_SALDO_INICIAL
-        por_dataset[alvo].extend(rows)
+        por_dataset[alvo].extend(registros.pop(chave))
     repo = DataRepository(saida)
-    for dataset, rows in por_dataset.items():
+    for dataset in list(por_dataset):
+        rows = por_dataset.pop(dataset)
         if not rows:
             continue
         destino = repo.path_for_entry(
@@ -547,7 +561,9 @@ def executar_msc(
 
     Raises:
         FonteIndisponivel: :data:`FALHAS_SEGUIDAS_MAXIMAS` grupos seguidos falharam.
-        Interrompido: sinal recebido durante uma consulta (o estado já está salvo).
+
+    Um sinal durante uma consulta termina a execução com ``motivo_da_parada ==
+    "sinal"`` (o estado já está salvo); ``parada.sinal`` diz qual foi.
     """
     hoje = hoje or dt.date.today()
     ano_fim = ano_fim or hoje.year
@@ -622,10 +638,12 @@ def executar_msc(
                         falhas_seguidas += 1
                         if falhas_seguidas >= FALHAS_SEGUIDAS_MAXIMAS:
                             resultado.motivo_da_parada = "falhas"
-                            raise FonteIndisponivel(
+                            erro = FonteIndisponivel(
                                 f"{falhas_seguidas} grupos seguidos com falha; "
                                 f"último: {checkpoint.failed[grupo]}"
                             )
+                            erro.resultado = resultado
+                            raise erro
                         continue
                     falhas_seguidas = 0
                     with parada.protegido():
@@ -650,6 +668,9 @@ def executar_msc(
                             resultado.grupos_abertos += 1
                         checkpoint.salvar(agora_fn())
                     aviso(f"{grupo} ({ente.nome}) concluído")
+        except Interrompido:
+            # sinal durante uma consulta: o jornal e o checkpoint já estão em dia
+            resultado.motivo_da_parada = "sinal"
         finally:
             resultado.segundos = time.monotonic() - inicio
     return resultado

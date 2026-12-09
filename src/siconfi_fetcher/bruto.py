@@ -20,7 +20,7 @@ import io
 import json
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -52,11 +52,16 @@ _CARIMBO = re.compile(r"@(\d{8})(?:T(\d{6}))?")
 Status = Literal["created", "updated", "unchanged"]
 
 
-def serializar(rows: Iterable[Mapping[str, Any]]) -> bytes:
+def texto_da_linha(row: Mapping[str, Any] | str) -> str:
+    """A linha em JSON compacto (UTF-8); o texto já serializado passa como está."""
+    if isinstance(row, str):
+        return row
+    return json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+
+
+def serializar(rows: Iterable[Mapping[str, Any] | str]) -> bytes:
     """As linhas em JSONL, ordenadas pelo texto da linha (UTF-8, sem espaços extras)."""
-    textos = sorted(
-        json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in rows
-    )
+    textos = sorted(texto_da_linha(r) for r in rows)
     return ("\n".join(textos) + "\n").encode("utf-8") if textos else b""
 
 
@@ -66,6 +71,30 @@ def comprimir(conteudo: bytes) -> bytes:
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0, compresslevel=6) as gz:
         gz.write(conteudo)
     return buffer.getvalue()
+
+
+BLOCO = 20_000
+"""Linhas por bloco ao gravar: o arquivo não passa inteiro pela memória."""
+
+
+def _gravar_comprimido(tmp: Path, textos: Sequence[str]) -> str:
+    """Grava ``textos`` (já ordenados) em ``tmp`` e devolve o sha256 do conteúdo.
+
+    Mesmos bytes de ``comprimir(serializar(...))``, sem montar o texto inteiro.
+    """
+    digest = hashlib.sha256()
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    with open(tmp, "wb") as fh:
+        with gzip.GzipFile(
+            filename="", fileobj=fh, mode="wb", mtime=0, compresslevel=6
+        ) as gz:
+            for i in range(0, len(textos), BLOCO):
+                bloco = ("\n".join(textos[i : i + BLOCO]) + "\n").encode("utf-8")
+                gz.write(bloco)
+                digest.update(bloco)
+        fh.flush()
+        os.fsync(fh.fileno())
+    return digest.hexdigest()
 
 
 def ler_linhas(path: Path) -> list[dict[str, Any]]:
@@ -120,19 +149,6 @@ class Gravacao:
     content_sha256: str
 
 
-def _atomico(path: Path, dados: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        with open(tmp, "wb") as fh:
-            fh.write(dados)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
-
-
 def _hash_do_arquivo(path: Path) -> str:
     aberto = gzip.open if path.name.endswith(".gz") else open
     h = hashlib.sha256()
@@ -144,7 +160,7 @@ def _hash_do_arquivo(path: Path) -> str:
 
 def gravar_versao(
     destino: Path,
-    rows: Iterable[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, Any] | str],
     *,
     dataset_id: str,
     url: str,
@@ -158,41 +174,46 @@ def gravar_versao(
     ``destino`` já leva o carimbo do dia. Com versão anterior de mesmo conteúdo, nada
     é gravado: o manifesto da anterior ganha ``verificado_em`` e ela é devolvida.
     Com conteúdo diferente e o mesmo nome (segunda coleta do dia), o carimbo ganha a
-    hora (``@AAAAMMDDTHHMMSS``).
+    hora (``@AAAAMMDDTHHMMSS``). ``rows`` pode trazer linhas já em texto JSON.
     """
     agora = agora or dt.datetime.now(dt.UTC)
-    conteudo = serializar(rows)
-    quantas = conteudo.count(b"\n")
-    digest = hashlib.sha256(conteudo).hexdigest()
+    textos = sorted(texto_da_linha(r) for r in rows)
+    quantas = len(textos)
+    tmp = destino.with_name(destino.name + ".tmp")
+    try:
+        digest = _gravar_comprimido(tmp, textos)
+        textos.clear()
 
-    anterior = ultima_versao(destino.parent, destino.name)
-    if anterior is not None:
-        manifest = read_manifest_sidecar(anterior)
-        anterior_digest = manifest.content_sha256 if manifest else None
-        if anterior_digest is None:
-            anterior_digest = _hash_do_arquivo(anterior)
-        if anterior_digest == digest:
-            if manifest is not None:
-                write_manifest_sidecar(
-                    anterior,
-                    replace(
-                        manifest,
-                        content_sha256=digest,
-                        normalizer=manifest.normalizer or NORMALIZER,
-                        metadata={
-                            **manifest.metadata,
-                            "verificado_em": isoformat_utc(agora),
-                        },
-                    ),
-                )
-            return Gravacao("unchanged", anterior, quantas, digest)
+        anterior = ultima_versao(destino.parent, destino.name)
+        if anterior is not None:
+            manifest = read_manifest_sidecar(anterior)
+            anterior_digest = manifest.content_sha256 if manifest else None
+            if anterior_digest is None:
+                anterior_digest = _hash_do_arquivo(anterior)
+            if anterior_digest == digest:
+                if manifest is not None:
+                    write_manifest_sidecar(
+                        anterior,
+                        replace(
+                            manifest,
+                            content_sha256=digest,
+                            normalizer=manifest.normalizer or NORMALIZER,
+                            metadata={
+                                **manifest.metadata,
+                                "verificado_em": isoformat_utc(agora),
+                            },
+                        ),
+                    )
+                return Gravacao("unchanged", anterior, quantas, digest)
 
-    alvo = destino
-    if alvo.exists():
-        stem, _, resto = alvo.name.partition("@")
-        ext = resto.partition(".")[2]
-        alvo = alvo.with_name(f"{stem}@{agora:%Y%m%dT%H%M%S}.{ext}")
-    _atomico(alvo, comprimir(conteudo))
+        alvo = destino
+        if alvo.exists():
+            stem, _, resto = alvo.name.partition("@")
+            ext = resto.partition(".")[2]
+            alvo = alvo.with_name(f"{stem}@{agora:%Y%m%dT%H%M%S}.{ext}")
+        os.replace(tmp, alvo)
+    finally:
+        tmp.unlink(missing_ok=True)
     manifest = DownloadManifest.from_file(
         source_id=source_id,
         dataset_id=dataset_id,
