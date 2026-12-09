@@ -208,6 +208,7 @@ def gravar_versao(
     )
     manifest = replace(
         manifest,
+        fetched_at=isoformat_utc(agora),
         source_meta=SourceMetadata(
             content_type="application/x-ndjson",
             content_length=manifest.size_bytes,

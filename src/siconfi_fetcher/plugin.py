@@ -79,10 +79,14 @@ class SiconfiFetcherApp(FetcherApp):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.hoje: Callable[[], dt.date] = dt.date.today
+        self.agora: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC)
         self._entes: list[Ente] | None = None
         self._lock = threading.Lock()
         self._pulados: dict[Path, str] = {}
+
+    def hoje(self) -> dt.date:
+        """Hoje, pelo relógio do app (os testes o trocam)."""
+        return self.agora().date()
 
     # -- API -----------------------------------------------------------------
 
@@ -113,9 +117,8 @@ class SiconfiFetcherApp(FetcherApp):
         conferido = verificado_em(manifest) if manifest is not None else None
         if conferido is None:
             return None
-        agora = dt.datetime.combine(self.hoje(), dt.datetime.now(dt.UTC).time(), dt.UTC)
-        agora = max(agora, conferido)
-        return RAZAO_RECENTE if agora - conferido < self._janela(entry) else None
+        idade = self.agora() - conferido
+        return RAZAO_RECENTE if idade < self._janela(entry) else None
 
     def check_entry(self, entry: dict[str, Any], output_dir: Path) -> CheckPlanItem:
         """Veredito sem requisição: pelo bruto local (ver a docstring da classe)."""
@@ -196,6 +199,7 @@ class SiconfiFetcherApp(FetcherApp):
             source_id=self.source_id,
             producer=self.name,
             metadata={"consultas": len(consultas)},
+            agora=self.agora(),
         )
         if gravado.status == "unchanged":
             with self._lock:

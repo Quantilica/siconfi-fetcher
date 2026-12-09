@@ -1,0 +1,201 @@
+"""PORTÃO DA MSC nº 1: o processo morto no meio retoma sem duplicar linha.
+
+Roda o ``backfill --msc`` de verdade (outro processo) contra o servidor falso, mata
+o processo no meio com ``SIGKILL`` (morte sem aviso, como falta de energia ou o
+OOM-killer) e com ``SIGTERM`` (a parada do serviço), roda de novo e confere que o
+bruto final tem cada linha da fonte exatamente uma vez.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+from .conftest import Api, mscs_esperadas, registrar_msc
+from .helpers import canonico, linhas_do_bruto
+
+DATASETS = ("msc-movimento", "msc-saldo-inicial")
+ENTE = 11
+ANOS = (2024, 2025)
+UNIDADES = 2 * (96 + 8)
+
+
+def _esperado() -> Counter[str]:
+    return Counter(canonico(r) for r in mscs_esperadas([ENTE], list(ANOS), 2026, 12))
+
+
+def _comando(saida: Path) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "siconfi_fetcher.cli",
+        "backfill",
+        "--msc",
+        "-o",
+        str(saida),
+        "--ente",
+        str(ENTE),
+        "--ano-inicio",
+        str(ANOS[0]),
+        "--ano-fim",
+        str(ANOS[-1]),
+    ]
+
+
+def _msc(api: Api) -> int:
+    return sum(
+        api.contar(e) for e in ("msc_patrimonial", "msc_orcamentaria", "msc_controle")
+    )
+
+
+def _iniciar(api: Api, saida: Path) -> subprocess.Popen[str]:
+    env = {**os.environ, "SICONFI_API_URL": api.url, "PYTHONUNBUFFERED": "1"}
+    return subprocess.Popen(
+        _comando(saida),
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+def _devagar_e_avisar(api: Api, depois_de: int) -> threading.Event:
+    """Faz cada consulta da MSC demorar um pouco e avisa ao chegar na ``depois_de``-ésima."""
+    chegou = threading.Event()
+
+    def hook(endpoint: str, _params: dict[str, str]) -> None:
+        if endpoint.startswith("msc_"):
+            time.sleep(0.02)
+            if _msc(api) >= depois_de:
+                chegou.set()
+
+    api.ao_receber = hook
+    return chegou
+
+
+def _terminar(api: Api, saida: Path) -> subprocess.CompletedProcess[str]:
+    api.ao_receber = None
+    env = {**os.environ, "SICONFI_API_URL": api.url}
+    return subprocess.run(
+        _comando(saida), env=env, capture_output=True, text=True, timeout=120
+    )
+
+
+def _unidades_pedidas(api: Api) -> list[tuple[str, ...]]:
+    return [tuple(sorted(p.items())) for e, p in api.pedidos if e.startswith("msc_")]
+
+
+def _confere(api: Api, saida: Path) -> None:
+    assert linhas_do_bruto(saida, DATASETS) == _esperado()
+    assert list((saida / ".backfill" / "msc").glob("*.jsonl")) == []
+    checkpoint = json.loads((saida / ".backfill" / "msc.json").read_text())
+    assert sorted(checkpoint["completed"]) == [f"{ENTE}:{a}" for a in ANOS]
+    assert checkpoint["failed"] == {}
+    pedidas = _unidades_pedidas(api)
+    # o que foi pedido duas vezes é, no máximo, a consulta que o kill interrompeu
+    repetidas = len(pedidas) - len(set(pedidas))
+    assert repetidas <= 1, repetidas
+    assert len(set(pedidas)) == UNIDADES
+
+
+@pytest.fixture
+def servidor(api: Api) -> Api:
+    registrar_msc(api)
+    return api
+
+
+def test_kill_9_no_meio_e_retomada_sem_duplicar(servidor: Api, tmp_path: Path) -> None:
+    saida = tmp_path / "bruto"
+    chegou = _devagar_e_avisar(servidor, depois_de=130)  # no meio do 2º grupo
+    proc = _iniciar(servidor, saida)
+    try:
+        assert chegou.wait(timeout=90), "o processo não chegou ao meio da carga"
+        proc.kill()  # SIGKILL: sem tratador, sem aviso
+        proc.wait(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == -signal.SIGKILL
+    # parou no meio: um grupo fechado, o outro com jornal e sem bruto
+    assert (saida / ".backfill" / "msc" / f"{ENTE}_{ANOS[1]}.jsonl").is_file()
+    assert len(list((saida / "msc-movimento").glob("*.jsonl.gz"))) == 1
+
+    fim = _terminar(servidor, saida)
+    assert fim.returncode == 0, fim.stdout + fim.stderr
+    _confere(servidor, saida)
+
+
+def test_kill_9_com_linha_do_jornal_pela_metade(servidor: Api, tmp_path: Path) -> None:
+    """A morte no meio da gravação deixa uma linha incompleta, que a retomada corta."""
+    saida = tmp_path / "bruto"
+    chegou = _devagar_e_avisar(servidor, depois_de=60)
+    proc = _iniciar(servidor, saida)
+    try:
+        assert chegou.wait(timeout=90)
+        proc.kill()
+        proc.wait(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    jornal = saida / ".backfill" / "msc" / f"{ENTE}_{ANOS[0]}.jsonl"
+    jornal.write_bytes(
+        jornal.read_bytes() + b'{"u":"11:2024:11:3:period_change","rows":[{"va'
+    )
+
+    fim = _terminar(servidor, saida)
+    assert fim.returncode == 0, fim.stdout + fim.stderr
+    _confere(servidor, saida)
+
+
+def test_sigterm_para_limpo_e_retoma(servidor: Api, tmp_path: Path) -> None:
+    saida = tmp_path / "bruto"
+    chegou = _devagar_e_avisar(servidor, depois_de=130)
+    proc = _iniciar(servidor, saida)
+    try:
+        assert chegou.wait(timeout=90)
+        proc.send_signal(signal.SIGTERM)
+        saida_texto, _ = proc.communicate(timeout=30)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 0, saida_texto
+    resumo = json.loads(saida_texto[saida_texto.index("{") :])
+    assert resumo["motivo_da_parada"] == "sinal"
+    assert (saida / ".backfill" / "msc.json").is_file()  # checkpoint gravado
+
+    fim = _terminar(servidor, saida)
+    assert fim.returncode == 0, fim.stdout + fim.stderr
+    _confere(servidor, saida)
+
+
+def test_max_minutos_limita_a_fatia_e_a_proxima_continua(
+    servidor: Api, tmp_path: Path
+) -> None:
+    saida = tmp_path / "bruto"
+    _devagar_e_avisar(servidor, depois_de=10**9)
+    env = {**os.environ, "SICONFI_API_URL": servidor.url}
+    # 0,02 min = 1,2 s de fatia: o servidor falso leva 20 ms por consulta
+    fatia = subprocess.run(
+        [*_comando(saida), "--max-minutos", "0.02"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert fatia.returncode == 0, fatia.stdout + fatia.stderr
+    resumo = json.loads(fatia.stdout[fatia.stdout.index("{") :])
+    assert resumo["motivo_da_parada"] == "prazo"
+    assert 0 < resumo["unidades_consultadas"] < UNIDADES
+
+    fim = _terminar(servidor, saida)
+    assert fim.returncode == 0, fim.stdout + fim.stderr
+    _confere(servidor, saida)
