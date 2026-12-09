@@ -1,0 +1,19 @@
+_commit: v0.3.0-4-ga7b7654
+_src_path: https://github.com/Quantilica/fetcher-template.git
+author_email: daniel@dkko.me
+author_name: Komesu, D.K.
+cadencia: monthly
+description: Coletor e conversor Lake Hive dos dados do SICONFI (entes, extrato de
+    entregas, DCA, RREO, RGF e MSC)
+domain: fiscal
+dominio: fiscal
+has_lake: true
+homepage: https://siconfi.tesouro.gov.br
+licenca: Sem licença declarada; dados públicos pela Lei 12.527/2011 (LAI) e Decreto
+    8.777/2016
+orgao: Secretaria do Tesouro Nacional (STN/MF)
+package_name: siconfi-fetcher
+package_slug: siconfi_fetcher
+protocol: odata
+source_id: siconfi
+source_name: Tesouro Nacional - SICONFI (finanças de estados e municípios)
