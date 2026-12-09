@@ -1,0 +1,196 @@
+{
+  "fonte": "siconfi",
+  "dataset": "msc-movimento",
+  "gerado_em": "2026-12-09T22:38:02+00:00",
+  "particoes": [
+    "ano",
+    "mes"
+  ],
+  "colunas": [
+    {
+      "nome": "tipo_matriz",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "cod_ibge",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "classe_conta",
+      "tipos": [
+        "int64"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "conta_contabil",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "poder_orgao",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "ano_fonte_recursos",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "fonte_recursos",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "funcao",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "subfuncao",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "exercicio",
+      "tipos": [
+        "int64"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "mes_referencia",
+      "tipos": [
+        "int64"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "educacao_saude",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "data_referencia",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "entrada_msc",
+      "tipos": [
+        "int64"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "natureza_despesa",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "ano_inscricao",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "natureza_receita",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "valor",
+      "tipos": [
+        "double"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "natureza_conta",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "tipo_valor",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "complemento_fonte",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "financeiro_permanente",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    },
+    {
+      "nome": "divida_consolidada",
+      "tipos": [
+        "large_string"
+      ],
+      "periodo_inicio": "2025-01",
+      "periodo_fim": "2025-12"
+    }
+  ],
+  "arquivos": 24
+}

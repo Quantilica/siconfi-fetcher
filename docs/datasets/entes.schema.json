@@ -1,0 +1,63 @@
+{
+  "fonte": "siconfi",
+  "dataset": "entes",
+  "gerado_em": "2026-12-09T22:38:02+00:00",
+  "particoes": [],
+  "colunas": [
+    {
+      "nome": "cod_ibge",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "ente",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "capital",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "regiao",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "uf",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "esfera",
+      "tipos": [
+        "large_string"
+      ]
+    },
+    {
+      "nome": "exercicio",
+      "tipos": [
+        "int64"
+      ]
+    },
+    {
+      "nome": "populacao",
+      "tipos": [
+        "int64"
+      ]
+    },
+    {
+      "nome": "cnpj",
+      "tipos": [
+        "large_string"
+      ]
+    }
+  ],
+  "arquivos": 1
+}
