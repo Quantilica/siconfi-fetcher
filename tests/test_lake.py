@@ -84,7 +84,7 @@ def test_particoes_de_cada_dataset(lake: Path) -> None:
 
 @pytest.mark.parametrize("dataset", DATASETS)
 def test_linhas_e_valores_iguais_ao_bruto(lake: Path, dataset: str) -> None:
-    """Fidelidade: nenhuma coluna ou valor da fonte se perde (a de partição vem da pasta)."""
+    """Fidelidade: coluna e valor da fonte não se perdem (a partição vem da pasta)."""
     fonte = linhas(dataset)
     quadro = _quadro(lake, dataset)
     assert quadro.height == len(fonte)
@@ -130,10 +130,10 @@ def test_force_reconverte(bruto: Path, lake: Path) -> None:
 
 
 def test_versao_nova_do_bruto_substitui_o_parquet(bruto: Path, lake: Path) -> None:
+    import datetime as dt
+
     from siconfi_fetcher.bruto import gravar_versao
     from siconfi_fetcher.storage import DataRepository
-
-    import datetime as dt
 
     destino = DataRepository(bruto).path_for_entry(
         nome("dca"), last_modified=dt.date(2026, 12, 20)

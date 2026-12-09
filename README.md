@@ -39,21 +39,57 @@ Os wheels e sdists das releases têm atestação de build (SLSA, assinada pelo w
 gh attestation verify <arquivo>.whl --repo Quantilica/siconfi-fetcher
 ```
 
+## O que baixa
+
+A fonte é a API do Tesouro Nacional (`apidatalake.tesouro.gov.br`), que limita o uso a uma requisição por segundo e a 5.000 itens por página. O pacote coleta a **fase 1** (estados, Distrito Federal e capitais, 54 entes) e a carga histórica da **MSC**:
+
+| Dataset | O que é | Como sai |
+|---|---|---|
+| `entes` | Os 5.598 entes da Federação, com população e CNPJ | `sync` |
+| `extrato-entregas` | O que cada ente entregou, com situação e data | `sync` |
+| `dca` | Declaração de Contas Anuais | `sync` |
+| `rreo` | Relatório Resumido da Execução Orçamentária, por bimestre | `sync` |
+| `rgf` | Relatório de Gestão Fiscal, por quadrimestre e poder | `sync` |
+| `msc-movimento` | Matriz de Saldos Contábeis: movimento de cada mês | `backfill --msc` |
+| `msc-saldo-inicial` | Matriz de Saldos Contábeis: saldo inicial de janeiro | `backfill --msc` |
+
+O dicionário de variáveis de cada dataset está em [`docs/`](docs/README.md).
+
 ## Uso via CLI
 
 ```bash
-# Listar conjuntos disponíveis
+# Listar o que o pacote publica (com o baixável marcado)
 quantilica siconfi list
 
-# Verificar novos arquivos e frescor
+# Verificar o que está desatualizado (sem requisição à fonte)
 quantilica siconfi check
 
-# Sincronizar arquivos para o diretório local bruto
+# Coletar a fase 1 (entes, extrato, DCA, RREO e RGF de estados, DF e capitais)
 quantilica siconfi sync -o /data/siconfi
 
-# Converter acervo bruto para o Universal Hive Parquet Lake
+# Converter o acervo bruto para o Universal Hive Parquet Lake
 quantilica siconfi convert /data/siconfi /data/lake
 ```
+
+### Carga histórica da MSC
+
+A MSC pede ~872 consultas por ente (de 2019 até hoje), ~4,9 milhões para os 5.598 entes: ao limite de uma por segundo, cerca de 57 dias. Por isso ela tem comando próprio, que roda em fatias e retoma de onde parou:
+
+```bash
+# Os 54 entes primeiro, depois os municípios do mais populoso ao menos populoso
+quantilica siconfi backfill --msc -o /data/siconfi --max-minutos 120
+
+# Até as 06:00 (horário local)
+quantilica siconfi backfill --msc -o /data/siconfi --ate 06:00
+
+# Só alguns entes e anos
+quantilica siconfi backfill --msc -o /data/siconfi --ente 35 --ente 3550308 --ano-inicio 2024
+```
+
+- O estado fica em `<saída>/.backfill/`: um jornal por (ente, ano) com uma linha por consulta concluída (ente, ano, mês, classe e tipo de valor) e o `msc.json` com os (ente, ano) já fechados. Uma morte no meio da gravação deixa no máximo a consulta em andamento por refazer; nenhuma linha se repete.
+- `SIGTERM` e `SIGINT` interrompem limpo. Saída 0 para carga completa, fatia terminada e `SIGTERM`; 130 para `SIGINT`; 1 se sobrou falha ou a fonte ficou fora do ar (cinco grupos seguidos falhando).
+- Só baixa o movimento mensal (`period_change`) e o saldo inicial de janeiro; saldo inicial e final dos demais meses saem da soma acumulada do movimento.
+- `SICONFI_API_URL` troca o endereço da API (usado nos testes).
 
 ## Licença
 

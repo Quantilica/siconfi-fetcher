@@ -9,7 +9,9 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ### Adicionado
 - Versão inicial do pacote `siconfi-fetcher` (`quantilica siconfi`).
-- Suporte a `list`, `check`, `sync` e verificação de frescor via SDK `FetcherApp`.
-
-- Conversor Universal Hive Parquet Lake com `DatasetSpec` em `lake.py`.
-
+- Coleta pela API do Tesouro Nacional, a uma requisição por segundo (política de host do `quantilica-core`, sem disjuntor), com paginação de 5.000 itens, nova tentativa em queda de conexão e 502 e pausa do host inteiro em 429.
+- Fase 1, em `sync`: `entes`, `extrato-entregas`, `dca`, `rreo` (por bimestre) e `rgf` (por quadrimestre e poder) de estados, Distrito Federal e capitais (54 entes).
+- `backfill --msc`: carga histórica da Matriz de Saldos Contábeis (`msc-movimento` e `msc-saldo-inicial`), com checkpoint por (ente, ano, mês, classe), retomada sem repetir nem duplicar linha, parada limpa em `SIGTERM` e `SIGINT`, fatias com `--ate` e `--max-minutos` e ordem dos 54 entes primeiro e depois dos municípios por população.
+- O bruto é o JSONL que a API devolveu, sem tirar campo; uma versão nova só é gravada quando o conteúdo muda, e a conferência sem mudança fica anotada no manifesto da versão vigente.
+- Conversor do lake Hive Parquet (extra `analysis`) com `inventory()` para os sete datasets; `entes` fica sem `ano=` (retrato sobrescrito).
+- Documentação dos dados em `docs/` (uma página por dataset).

@@ -88,6 +88,11 @@ class SiconfiFetcherApp(FetcherApp):
         """Hoje, pelo relógio do app (os testes o trocam)."""
         return self.agora().date()
 
+    def api_por_thread(self) -> SiconfiApi:
+        """Uma API com cliente próprio (keep-alive) que compartilha o ritmo do host."""
+        base = cast(HttpClient, self.client)
+        return SiconfiApi(self._clone_http_client(base))
+
     # -- API -----------------------------------------------------------------
 
     def api(self) -> SiconfiApi:
@@ -361,6 +366,15 @@ def backfill(
     ano_fim: Annotated[
         int | None, typer.Option("--ano-fim", help="Último ano (padrão: o corrente)")
     ] = None,
+    workers: Annotated[
+        int,
+        typer.Option(
+            "--workers",
+            min=1,
+            max=4,
+            help="Consultas em voo ao mesmo tempo (o ritmo segue 1 requisição por s)",
+        ),
+    ] = 3,
     resume: Annotated[
         bool,
         typer.Option("--resume/--restart", help="Retomar do checkpoint ou reiniciar"),
@@ -384,9 +398,10 @@ def backfill(
 
     console = get_console()
     logging.basicConfig(
-        level=logging.DEBUG if verbose else logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
+    if verbose:
+        logging.getLogger("siconfi_fetcher").setLevel(logging.DEBUG)
     if not msc:
         console.print("[red]Erro:[/red] indique o que carregar: --msc")
         raise typer.Exit(2)
@@ -429,6 +444,8 @@ def backfill(
                 reiniciar=not resume,
                 producer=fetcher.name,
                 progresso=console.print,
+                workers=workers,
+                api_factory=fetcher.api_por_thread,
             )
     except Interrompido:
         resultado.motivo_da_parada = "sinal"

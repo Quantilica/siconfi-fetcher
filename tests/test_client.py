@@ -18,7 +18,7 @@ def test_politica_do_host_e_uma_requisicao_por_segundo_sem_disjuntor() -> None:
     cliente = siconfi_client()
     politica = cliente.host_policies[API_HOST]
     assert politica.min_interval == 1.0
-    assert politica.max_concurrency == 1
+    assert politica.max_concurrency == 4  # o ritmo é 1/s; a latência é que sobrepõe
     assert politica.burst == 1
     assert politica.backoff_base is not None  # um 429 pausa o host inteiro
     assert politica.breaker_threshold == 0  # o disjuntor não teve segunda revisão

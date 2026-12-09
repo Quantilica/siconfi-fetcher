@@ -40,6 +40,7 @@ import fcntl
 import json
 import logging
 import os
+import queue
 import signal
 import threading
 import time
@@ -443,6 +444,83 @@ def _consolidar(
             resultado.brutos.append(gravado.path)
 
 
+def _consultar_unidade(api: SiconfiApi, unidade: Unidade) -> list[dict[str, Any]]:
+    consulta = consulta_msc(
+        unidade.ente, unidade.ano, unidade.mes, unidade.classe, unidade.tipo_valor
+    )
+    return api.linhas(consulta.endpoint, consulta.params)
+
+
+Resposta = tuple[Unidade, "list[dict[str, Any]] | Exception"]
+
+
+def _resultados(
+    api: SiconfiApi,
+    api_factory: Callable[[], SiconfiApi],
+    pendentes: Sequence[Unidade],
+    workers: int,
+    parada: Parada,
+) -> Iterator[Resposta]:
+    """Consulta as ``pendentes`` e entrega cada resultado ao thread principal.
+
+    Com ``workers > 1`` as consultas correm em threads (cada um com o seu cliente;
+    o ritmo de 1 requisição por segundo vem da política do host, que os clientes
+    compartilham), o que cobre a latência de 2 a 105 s por chamada. Só o thread
+    principal escreve no jornal. Uma falha ou um pedido de parada (prazo) faz os
+    threads não puxarem mais nada; o que já estava em voo termina e é entregue.
+    """
+    if workers <= 1:
+        for unidade in pendentes:
+            if parada.motivo:
+                return
+            try:
+                rows = _consultar_unidade(api, unidade)
+            except Exception as exc:
+                yield unidade, exc
+                return
+            yield unidade, rows
+        return
+
+    tarefas: queue.Queue[Unidade] = queue.Queue()
+    for unidade in pendentes:
+        tarefas.put(unidade)
+    respostas: queue.Queue[Resposta] = queue.Queue()
+    cancelar = threading.Event()
+
+    def trabalhar() -> None:
+        cliente = api_factory()
+        while not cancelar.is_set():
+            try:
+                unidade = tarefas.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                rows = _consultar_unidade(cliente, unidade)
+            except Exception as exc:
+                cancelar.set()
+                respostas.put((unidade, exc))
+                return
+            respostas.put((unidade, rows))
+
+    threads = [
+        threading.Thread(target=trabalhar, daemon=True, name=f"msc-{i}")
+        for i in range(min(workers, len(pendentes)))
+    ]
+    for t in threads:
+        t.start()
+    try:
+        while True:
+            try:
+                yield respostas.get(timeout=0.2)
+            except queue.Empty:
+                if parada.motivo:
+                    cancelar.set()
+                if not any(t.is_alive() for t in threads) and respostas.empty():
+                    return
+    finally:
+        cancelar.set()
+
+
 def executar_msc(
     api: SiconfiApi,
     saida: Path,
@@ -456,8 +534,13 @@ def executar_msc(
     producer: str = SOURCE_ID,
     relogio: Callable[[], dt.datetime] | None = None,
     progresso: Callable[[str], None] | None = None,
+    workers: int = 1,
+    api_factory: Callable[[], SiconfiApi] | None = None,
 ) -> ResultadoBackfill:
     """Roda a carga da MSC dos ``entes`` (já na ordem desejada) até acabar ou parar.
+
+    ``workers`` consultas em paralelo (``api_factory`` dá um cliente por thread; sem
+    ela, todos usam ``api``).
 
     Retoma do checkpoint (``reiniciar`` o ignora e apaga os jornais). Não duplica
     linha: ver o texto do módulo.
@@ -506,33 +589,34 @@ def executar_msc(
                     ]
                     resultado.unidades_ja_feitas += len(unidades) - len(pendentes)
                     falhou = False
-                    for unidade in pendentes:
-                        if parada.motivo:
-                            resultado.motivo_da_parada = parada.motivo
-                            resultado.grupos_pendentes += 1
-                            return resultado
-                        consulta = consulta_msc(
-                            unidade.ente,
-                            unidade.ano,
-                            unidade.mes,
-                            unidade.classe,
-                            unidade.tipo_valor,
-                        )
-                        try:
-                            rows = api.linhas(consulta.endpoint, consulta.params)
-                        except Exception as exc:
-                            checkpoint.failed[grupo] = f"{unidade.chave}: {exc}"
-                            resultado.falhas[grupo] = checkpoint.failed[grupo]
-                            logger.error("MSC %s falhou: %s", unidade.chave, exc)
+                    sucessos = 0
+                    fabrica = api_factory or (lambda: api)
+                    for unidade, resposta in _resultados(
+                        api, fabrica, pendentes, workers, parada
+                    ):
+                        if isinstance(resposta, Exception):
+                            if not falhou:
+                                checkpoint.failed[grupo] = (
+                                    f"{unidade.chave}: {resposta}"
+                                )
+                                resultado.falhas[grupo] = checkpoint.failed[grupo]
+                                logger.error(
+                                    "MSC %s falhou: %s", unidade.chave, resposta
+                                )
                             falhou = True
-                            break
+                            continue
                         with parada.protegido():
                             resultado.bytes_jornal += jornal.acrescentar(
-                                unidade.chave, rows
+                                unidade.chave, resposta
                             )
+                        sucessos += 1
                         resultado.unidades += 1
-                        resultado.linhas += len(rows)
-                        logger.debug("MSC %s: %d linhas", unidade.chave, len(rows))
+                        resultado.linhas += len(resposta)
+                        logger.debug("MSC %s: %d linhas", unidade.chave, len(resposta))
+                    if not falhou and sucessos < len(pendentes):
+                        resultado.motivo_da_parada = parada.motivo or "sinal"
+                        resultado.grupos_pendentes += 1
+                        return resultado
                     if falhou:
                         checkpoint.salvar(agora_fn())
                         falhas_seguidas += 1

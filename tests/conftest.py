@@ -187,8 +187,9 @@ def mscs_esperadas(
     entes: list[int], anos: list[int], hoje_ano: int, hoje_mes: int
 ) -> Resposta:
     """Todas as linhas que a carga da MSC deve gravar para os entes e anos dados."""
-    from siconfi_fetcher.backfill import unidades_do_grupo
     import datetime as dt
+
+    from siconfi_fetcher.backfill import unidades_do_grupo
 
     hoje = dt.date(hoje_ano, hoje_mes, 15)
     saida: Resposta = []

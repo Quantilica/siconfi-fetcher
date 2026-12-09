@@ -1,7 +1,7 @@
 """Cliente da API ORDS do SICONFI: política do host, URLs e paginação.
 
 O host documenta o limite de **uma requisição por segundo**. A política P1 do
-core espaça as requisições em 1 s, limita a uma por vez e, se vier um 429
+core espaça o início das requisições em 1 s, limita as em voo e, se vier um 429
 (inclusive com corpo HTML), pausa o host inteiro. Não liga o disjuntor
 (``breaker_threshold``): ele ainda não teve a segunda revisão.
 
@@ -28,6 +28,9 @@ __all__ = ["SiconfiApi", "consulta_url", "host_policy", "siconfi_client"]
 
 INTERVALO = 1.0
 """Segundos entre requisições ao host (o limite documentado)."""
+MAX_CONCORRENCIA = 4
+"""Requisições em voo ao mesmo tempo: o ritmo é de uma por segundo, mas cada uma
+leva de 2 a 105 s; sem sobrepor, o ritmo real cairia para 1/latência."""
 PAUSA_429 = 30.0
 PAUSA_MAXIMA = 300.0
 MAX_PAGINAS = 2000
@@ -35,10 +38,10 @@ MAX_PAGINAS = 2000
 
 
 def host_policy(*, intervalo: float = INTERVALO) -> HostPolicy:
-    """Uma requisição por segundo, uma de cada vez, pausa do host num 429."""
+    """Uma requisição por segundo, até quatro em voo, pausa do host num 429."""
     return HostPolicy(
         min_interval=intervalo,
-        max_concurrency=1,
+        max_concurrency=MAX_CONCORRENCIA,
         burst=1,
         backoff_base=PAUSA_429,
         backoff_max=PAUSA_MAXIMA,

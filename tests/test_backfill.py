@@ -16,11 +16,11 @@ from siconfi_fetcher.backfill import (
     FonteIndisponivel,
     Jornal,
     Parada,
+    Unidade,
     executar_msc,
     prazo_de,
     unidade_final,
     unidades_do_grupo,
-    Unidade,
 )
 from siconfi_fetcher.client import SiconfiApi
 from siconfi_fetcher.coleta import entes_de, ordem_do_backfill
@@ -332,3 +332,51 @@ def test_dois_backfills_no_mesmo_diretorio_nao_correm_juntos(
 
     with trava(tmp_path), pytest.raises(FetchError):
         _rodar(api, cliente, tmp_path, _entes(ENTE_A))
+
+
+def test_consultas_em_paralelo_gravam_o_mesmo_que_em_sequencia(
+    api: Api, cliente: HttpClient, tmp_path: Path
+) -> None:
+    registrar_msc(api)
+    resultado = _rodar(
+        api,
+        cliente,
+        tmp_path,
+        _entes(ENTE_A, ENTE_B),
+        workers=3,
+        api_factory=lambda: SiconfiApi(cliente, api.url),
+    )
+    assert resultado.ok and resultado.grupos_concluidos == 4
+    assert linhas_do_bruto(tmp_path, DATASETS) == _esperado(
+        [ENTE_A, ENTE_B], [2024, 2025]
+    )
+    pedidos = [
+        (e, tuple(sorted(p.items()))) for e, p in api.pedidos if e.startswith("msc_")
+    ]
+    assert len(pedidos) == len(set(pedidos)) == 4 * 104
+
+
+def test_falha_em_paralelo_guarda_o_que_terminou_e_a_retomada_completa(
+    api: Api, cliente: HttpClient, tmp_path: Path
+) -> None:
+    registrar_msc(api)
+    contador = {"n": 0}
+
+    def quebrar(endpoint: str, params: dict[str, str]) -> None:
+        contador["n"] += 1
+        if contador["n"] == 20:
+            for e in ("msc_patrimonial", "msc_orcamentaria", "msc_controle"):
+                api.falhas[e] = [502] * 30
+
+    api.ao_receber = quebrar
+    kw = {"workers": 3, "api_factory": lambda: SiconfiApi(cliente, api.url)}
+    primeira = _rodar(api, cliente, tmp_path, _entes(ENTE_A), **kw)
+    assert not primeira.ok
+    assert (
+        primeira.unidades > 0
+    )  # o que terminou antes e durante a falha ficou no jornal
+    api.ao_receber = None
+    api.falhas.clear()
+    segunda = _rodar(api, cliente, tmp_path, _entes(ENTE_A), **kw)
+    assert segunda.ok
+    assert linhas_do_bruto(tmp_path, DATASETS) == _esperado([ENTE_A], [2024, 2025])

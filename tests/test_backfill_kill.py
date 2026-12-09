@@ -69,7 +69,7 @@ def _iniciar(api: Api, saida: Path) -> subprocess.Popen[str]:
 
 
 def _devagar_e_avisar(api: Api, depois_de: int) -> threading.Event:
-    """Faz cada consulta da MSC demorar um pouco e avisa ao chegar na ``depois_de``-ésima."""
+    """Atrasa cada consulta da MSC e avisa ao chegar na ``depois_de``-ésima."""
     chegou = threading.Event()
 
     def hook(endpoint: str, _params: dict[str, str]) -> None:
@@ -101,9 +101,10 @@ def _confere(api: Api, saida: Path) -> None:
     assert sorted(checkpoint["completed"]) == [f"{ENTE}:{a}" for a in ANOS]
     assert checkpoint["failed"] == {}
     pedidas = _unidades_pedidas(api)
-    # o que foi pedido duas vezes é, no máximo, a consulta que o kill interrompeu
+    # o que foi pedido duas vezes é, no máximo, o que estava em voo quando o kill
+    # chegou (3 consultas em paralelo)
     repetidas = len(pedidas) - len(set(pedidas))
-    assert repetidas <= 1, repetidas
+    assert repetidas <= 3, repetidas
     assert len(set(pedidas)) == UNIDADES
 
 
@@ -185,7 +186,7 @@ def test_max_minutos_limita_a_fatia_e_a_proxima_continua(
     env = {**os.environ, "SICONFI_API_URL": servidor.url}
     # 0,02 min = 1,2 s de fatia: o servidor falso leva 20 ms por consulta
     fatia = subprocess.run(
-        [*_comando(saida), "--max-minutos", "0.02"],
+        [*_comando(saida), "--max-minutos", "0.02", "--workers", "1"],
         env=env,
         capture_output=True,
         text=True,
