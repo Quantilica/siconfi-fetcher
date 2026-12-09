@@ -68,7 +68,7 @@ quantilica siconfi check
 quantilica siconfi sync -o /data/siconfi
 
 # Converter o acervo bruto para o Universal Hive Parquet Lake
-quantilica siconfi convert /data/siconfi /data/lake
+quantilica siconfi convert -i /data/siconfi -o /data/lake
 ```
 
 ### Carga histórica da MSC
