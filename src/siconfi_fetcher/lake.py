@@ -92,6 +92,41 @@ FLOAT_COLUMNS = ("valor",)
 """Colunas numéricas da fonte; as demais viram texto (códigos, rótulos, datas)."""
 
 
+MSC_COLUNAS = (
+    "tipo_matriz",
+    "cod_ibge",
+    "classe_conta",
+    "conta_contabil",
+    "poder_orgao",
+    "ano_fonte_recursos",
+    "fonte_recursos",
+    "funcao",
+    "subfuncao",
+    "exercicio",
+    "mes_referencia",
+    "educacao_saude",
+    "data_referencia",
+    "entrada_msc",
+    "natureza_despesa",
+    "ano_inscricao",
+    "natureza_receita",
+    "valor",
+    "natureza_conta",
+    "tipo_valor",
+    "complemento_fonte",
+    "financeiro_permanente",
+    "divida_consolidada",
+)
+COLUNAS_DECLARADAS: dict[str, tuple[str, ...]] = {
+    "msc-movimento": MSC_COLUNAS,
+    "msc-saldo-inicial": MSC_COLUNAS,
+}
+"""Colunas que todo arquivo do dataset tem no lake. A API de cada endpoint da MSC
+devolve um conjunto de chaves (``financeiro_permanente`` e ``divida_consolidada`` só
+vêm nas classes patrimoniais): um bruto sem esses dados ganha a coluna com nulos, para
+que todos os Parquets tenham o mesmo esquema. Chave nova da fonte entra como coluna."""
+
+
 def _tipos_declarados() -> dict[str, Any]:
     tipos: dict[str, Any] = dict.fromkeys(INT_COLUMNS, pl.Int64)
     tipos.update(dict.fromkeys(FLOAT_COLUMNS, pl.Float64))
@@ -125,8 +160,11 @@ def particoes_do_nome(dataset: str, path: Path) -> dict[str, Any]:
     return particoes
 
 
-def quadro(path: Path) -> pl.DataFrame:
+def quadro(path: Path, dataset: str | None = None) -> pl.DataFrame:
     """O DataFrame de um bruto: tipos da fonte onde declarados, o resto como texto.
+
+    Com ``dataset``, as colunas de :data:`COLUNAS_DECLARADAS` que o bruto não traz
+    entram como texto nulo.
 
     Colunas só de nulo e inteiros fora da lista de números (códigos) viram texto, para
     que todo arquivo do dataset tenha o mesmo esquema.
@@ -144,7 +182,13 @@ def quadro(path: Path) -> pl.DataFrame:
             casts.append(pl.col(nome).cast(declarados[nome]))
         elif tipo == pl.Null or tipo.is_integer():
             casts.append(pl.col(nome).cast(pl.Utf8))
-    return frame.with_columns(casts) if casts else frame
+    frame = frame.with_columns(casts) if casts else frame
+    faltam = [
+        pl.lit(None, dtype=pl.Utf8).alias(c)
+        for c in COLUNAS_DECLARADAS.get(dataset or "", ())
+        if c not in frame.columns
+    ]
+    return frame.with_columns(faltam) if faltam else frame
 
 
 def _arquivos(input_dir: Path, dataset: str) -> list[Path]:
@@ -243,7 +287,7 @@ class SiconfiLakeConverter:
             resultado.skipped += 1
             return
         escrito = escritor.write_polars(
-            quadro(path), path, partitions=particoes, converter=marca
+            quadro(path, dataset), path, partitions=particoes, converter=marca
         )
         if escrito.status == "skipped":
             resultado.skipped += 1
@@ -258,7 +302,7 @@ class SiconfiLakeConverter:
         if not escritor.force and escritor.origin_complete(path):
             resultado.skipped += 1
             return
-        frame = quadro(path)
+        frame = quadro(path, "msc-movimento")
         if frame.is_empty():
             return
         meses = sorted(frame["mes_referencia"].unique().drop_nulls().to_list())

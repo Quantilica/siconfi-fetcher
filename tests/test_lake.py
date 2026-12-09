@@ -8,7 +8,13 @@ import polars as pl
 import pytest
 from quantilica.analytics.lake import check_dataset, scan_dataset
 
-from siconfi_fetcher.lake import DATASETS, PARTITION_KEYS, SOURCE_ID, converter
+from siconfi_fetcher.lake import (
+    COLUNAS_DECLARADAS,
+    DATASETS,
+    PARTITION_KEYS,
+    SOURCE_ID,
+    converter,
+)
 
 from .fabrica import AGORA, construir_bruto, linhas, nome
 from .helpers import canonico
@@ -101,7 +107,7 @@ def test_linhas_e_valores_iguais_ao_bruto(lake: Path, dataset: str) -> None:
             esperado = [float(v) for v in esperado]
         assert sorted(map(str, lido)) == sorted(map(str, esperado)), (dataset, coluna)
     extras = set(quadro.columns) - set(fonte[0])
-    assert extras <= set(chaves), extras
+    assert extras <= set(chaves) | set(COLUNAS_DECLARADAS.get(dataset, ())), extras
 
 
 def test_tipos(lake: Path) -> None:
@@ -168,3 +174,40 @@ def test_msc_so_com_um_mes_e_so_com_esse_mes(tmp_path: Path) -> None:
         "02",
         "03",
     ]
+
+
+def test_msc_sem_as_colunas_patrimoniais_tem_o_mesmo_esquema_no_lake(
+    tmp_path: Path,
+) -> None:
+    """A API só manda ``financeiro_permanente`` e ``divida_consolidada`` nas classes
+    patrimoniais: um bruto sem elas ganha as colunas com nulos."""
+    bruto = construir_bruto(tmp_path / "b", ("msc-movimento",))
+    lago = tmp_path / "l"
+    assert converter.convert(bruto, lago).errors == []
+    quadro = _quadro(lago, "msc-movimento")
+    assert {"financeiro_permanente", "divida_consolidada"} <= set(quadro.columns)
+    assert quadro["financeiro_permanente"].null_count() == quadro.height
+    assert check_dataset(lago / SOURCE_ID / "msc-movimento") == []
+
+
+def test_chave_nova_da_fonte_entra_como_coluna(tmp_path: Path) -> None:
+    import datetime as dt
+
+    from siconfi_fetcher.bruto import gravar_versao
+    from siconfi_fetcher.storage import DataRepository
+
+    destino = DataRepository(tmp_path / "b").path_for_entry(
+        nome("dca"), last_modified=dt.date(2026, 12, 9)
+    )
+    gravar_versao(
+        destino,
+        [{**linhas("dca")[0], "coluna_nova": 7}],
+        dataset_id="dca",
+        url="http://x",
+        source_id="siconfi",
+        producer="siconfi",
+        agora=AGORA,
+    )
+    assert converter.convert(tmp_path / "b", tmp_path / "l").errors == []
+    quadro = _quadro(tmp_path / "l", "dca")
+    assert quadro["coluna_nova"].to_list() == ["7"]  # inteiro desconhecido vira texto
