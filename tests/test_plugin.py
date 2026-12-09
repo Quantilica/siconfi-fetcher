@@ -207,3 +207,27 @@ def test_backfill_exige_o_que_carregar(tmp_path: Path) -> None:
 
     resultado = CliRunner().invoke(fetcher.app, ["backfill", "-o", str(tmp_path)])
     assert resultado.exit_code == 2
+
+
+def test_sync_do_grupo_pela_cli_e_segunda_rodada_sem_requisicao(
+    app, api: Api, tmp_path: Path
+) -> None:
+    from typer.testing import CliRunner
+
+    api.geradores["dca"] = _linhas_dca
+    saida = tmp_path / "bruto"
+    runner = CliRunner()
+    primeira = runner.invoke(app.app, ["sync", "dca", "-o", str(saida)])
+    assert primeira.exit_code == 0, primeira.output
+    anos = len(list_datasets("dca", hoje=AGORA.date()))
+    assert len(list((saida / "dca").glob("*.jsonl.gz"))) == anos
+    pedidos = len(api.pedidos)
+    assert pedidos == anos * 54 + 1  # 54 entes por ano e a lista de entes
+
+    segunda = runner.invoke(app.app, ["sync", "dca", "-o", str(saida)])
+    assert segunda.exit_code == 0, segunda.output
+    assert len(api.pedidos) == pedidos  # nada a consultar: tudo conferido há pouco
+
+    lista = runner.invoke(app.app, ["list"])
+    assert lista.exit_code == 0, lista.output
+    assert "msc-movimento" in lista.output
