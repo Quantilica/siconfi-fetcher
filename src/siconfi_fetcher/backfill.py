@@ -1,0 +1,570 @@
+"""Carga histórica da MSC com checkpoint por (ente, ano, mês, classe).
+
+A MSC (Matriz de Saldos Contábeis) pede 8 consultas por (ente, mês) mais as de
+saldo inicial de janeiro: ~872 por ente, ~4,9 milhões para os 5.598 entes, ao ritmo
+de 1 requisição por segundo. A carga roda em fatias e tem de sobreviver a queda,
+``kill`` e parada do serviço sem repetir nem duplicar linha.
+
+**Unidade e checkpoint.** A unidade é ``ente:ano:mes:classe:tipo_valor``. Cada unidade
+concluída vira **uma linha** num jornal por (ente, ano)
+(``<saída>/.backfill/msc/<ente>_<ano>.jsonl``), gravada de uma vez e com ``fsync``: a
+unidade existe se, e só se, a linha está completa. Uma morte no meio da gravação deixa
+uma linha pela metade, que a retomada reconhece e corta (a unidade é refeita). Não há
+estado em memória a perder.
+
+**Consolidação.** Quando as unidades de um (ente, ano) estão todas concluídas, o jornal
+vira os brutos ``msc-movimento_<ano>_<ente>`` e (com o saldo de janeiro)
+``msc-saldo-inicial_<ano>_<ente>``, e o grupo entra no checkpoint geral
+(``<saída>/.backfill/msc.json``, no formato do checkpoint do P5: ``completed`` e
+``failed``; gravado em arquivo temporário, ``fsync`` e troca). O bruto só nasce de um
+grupo completo, então não há bruto pela metade e a retomada não duplica linha: cada
+unidade entra no bruto uma vez, qualquer que seja o número de interrupções.
+
+**Mês recente vazio.** A API responde 200 com ``items`` vazio para mês que o ente ainda
+não entregou. Unidade vazia de mês com menos de 90 dias não é definitiva: volta a ser
+consultada nas execuções seguintes (a última linha do jornal para a unidade vale), e o
+ano corrente nunca fecha o jornal.
+
+**Parada limpa.** ``SIGTERM`` e ``SIGINT`` interrompem a consulta em andamento (a
+unidade é refeita na retomada) e, se chegam durante a gravação de uma linha, esperam
+ela terminar. ``--ate`` e ``--max-minutos`` limitam a fatia: a execução termina depois
+da unidade em curso.
+"""
+
+from __future__ import annotations
+
+import calendar
+import contextlib
+import datetime as dt
+import fcntl
+import json
+import logging
+import os
+import signal
+import threading
+import time
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from types import FrameType
+from typing import Any
+
+from quantilica.core.exceptions import FetchError
+
+from .bruto import gravar_versao
+from .client import SiconfiApi
+from .coleta import Ente, consulta_msc
+from .constants import MSC_ANO_INICIO, MSC_CLASSES, SOURCE_ID
+from .storage import DataRepository
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "Checkpoint",
+    "FonteIndisponivel",
+    "Interrompido",
+    "Jornal",
+    "Parada",
+    "ResultadoBackfill",
+    "Unidade",
+    "executar_msc",
+    "meses_fechados",
+    "prazo_de",
+    "unidade_final",
+    "unidades_do_grupo",
+]
+
+DIAS_DE_REENVIO = 90
+"""Mês vazio com menos que isto não é definitivo (a entrega pode atrasar)."""
+FALHAS_SEGUIDAS_MAXIMAS = 5
+"""Grupos seguidos com falha de consulta: a fonte está fora, a execução para."""
+MOVIMENTO = "period_change"
+SALDO_INICIAL = "beginning_balance"
+DATASET_MOVIMENTO = "msc-movimento"
+DATASET_SALDO_INICIAL = "msc-saldo-inicial"
+
+
+class Interrompido(BaseException):
+    """Parada pedida por sinal. ``BaseException``: não é falha de unidade."""
+
+
+class FonteIndisponivel(Exception):
+    """Falhas seguidas demais: a API está fora do ar ou recusando."""
+
+
+@dataclass(frozen=True)
+class Unidade:
+    """Uma consulta da MSC: (ente, ano, mês, classe, tipo de valor)."""
+
+    ente: int
+    ano: int
+    mes: int
+    classe: int
+    tipo_valor: str = MOVIMENTO
+
+    @property
+    def chave(self) -> str:
+        """Id da unidade no jornal e no relatório."""
+        return f"{self.ente}:{self.ano}:{self.mes}:{self.classe}:{self.tipo_valor}"
+
+
+def meses_fechados(ano: int, hoje: dt.date) -> range:
+    """Meses do ``ano`` já encerrados em ``hoje`` (no ano corrente, até o anterior)."""
+    if ano < hoje.year:
+        return range(1, 13)
+    if ano == hoje.year:
+        return range(1, hoje.month)
+    return range(1, 1)
+
+
+def unidades_do_grupo(ente: int, ano: int, hoje: dt.date) -> list[Unidade]:
+    """Todas as unidades de um (ente, ano), em ordem de mês e de classe.
+
+    Movimento (``period_change``) de cada mês fechado e, em janeiro, o saldo
+    inicial (``beginning_balance``).
+    """
+    unidades: list[Unidade] = []
+    for mes in meses_fechados(ano, hoje):
+        for classe in MSC_CLASSES:
+            unidades.append(Unidade(ente, ano, mes, classe, MOVIMENTO))
+            if mes == 1:
+                unidades.append(Unidade(ente, ano, mes, classe, SALDO_INICIAL))
+    return unidades
+
+
+def unidade_final(unidade: Unidade, linhas: int, hoje: dt.date) -> bool:
+    """A unidade não precisa voltar a ser consultada.
+
+    Tem linhas, ou é de um mês com mais de :data:`DIAS_DE_REENVIO` dias (vazio de
+    verdade: o ente não enviou).
+    """
+    if linhas > 0:
+        return True
+    fim = dt.date(
+        unidade.ano, unidade.mes, calendar.monthrange(unidade.ano, unidade.mes)[1]
+    )
+    return (hoje - fim).days > DIAS_DE_REENVIO
+
+
+class Jornal:
+    """Jornal das unidades concluídas de um (ente, ano): uma linha JSON por unidade."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+
+    def _registros(self) -> Iterator[tuple[str, list[dict[str, Any]], int]]:
+        """``(chave, linhas, fim do registro)`` até o primeiro registro inválido."""
+        if not self.path.is_file():
+            return
+        with open(self.path, "rb") as fh:
+            while True:
+                bruto = fh.readline()
+                if not bruto:
+                    return
+                if not bruto.endswith(b"\n"):
+                    return  # linha pela metade: a gravação foi interrompida
+                try:
+                    registro = json.loads(bruto)
+                    chave, rows = registro["u"], registro["rows"]
+                    if not isinstance(chave, str) or not isinstance(rows, list):
+                        raise ValueError("registro fora do formato")
+                except (ValueError, KeyError, TypeError):
+                    return
+                yield chave, rows, fh.tell()
+
+    def reparar(self) -> int:
+        """Corta o que sobra depois do último registro completo; devolve os bytes."""
+        if not self.path.is_file():
+            return 0
+        fim = 0
+        for _chave, _rows, fim_do_registro in self._registros():
+            fim = fim_do_registro
+        sobra = self.path.stat().st_size - fim
+        if sobra:
+            with open(self.path, "r+b") as fh:
+                fh.truncate(fim)
+                fh.flush()
+                os.fsync(fh.fileno())
+            logger.warning(
+                "%s: cortados %d bytes de registro incompleto", self.path.name, sobra
+            )
+        return sobra
+
+    def concluidas(self) -> dict[str, int]:
+        """``chave -> linhas`` das unidades concluídas (a última gravação vale)."""
+        return {chave: len(rows) for chave, rows, _ in self._registros()}
+
+    def registros(self) -> dict[str, list[dict[str, Any]]]:
+        """``chave -> linhas`` (a última gravação de cada unidade vale)."""
+        return {chave: rows for chave, rows, _ in self._registros()}
+
+    def acrescentar(self, chave: str, rows: list[dict[str, Any]]) -> int:
+        """Grava a unidade de uma vez, com ``fsync``; devolve os bytes."""
+        texto = json.dumps(
+            {"u": chave, "rows": rows}, ensure_ascii=False, separators=(",", ":")
+        )
+        dados = (texto + "\n").encode("utf-8")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+        try:
+            os.write(fd, dados)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return len(dados)
+
+    def remover(self) -> None:
+        """Apaga o jornal (o bruto já tem as linhas)."""
+        self.path.unlink(missing_ok=True)
+
+
+class Checkpoint:
+    """Checkpoint dos grupos concluídos, no formato do checkpoint do P5."""
+
+    def __init__(self, path: Path, name: str = "msc") -> None:
+        self.path = path
+        self.name = name
+        self.completed: set[str] = set()
+        self.failed: dict[str, str] = {}
+
+    def carregar(self) -> None:
+        """Lê o arquivo, se existir (ilegível é erro: não se recomeça às cegas)."""
+        if not self.path.is_file():
+            return
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.completed = set(data.get("completed", []))
+        self.failed = dict(data.get("failed", {}))
+
+    def salvar(self, agora: dt.datetime | None = None) -> None:
+        """Grava em arquivo temporário, com ``fsync``, e troca (atômico)."""
+        agora = agora or dt.datetime.now(dt.UTC)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        payload = {
+            "name": self.name,
+            "updated_at": agora.isoformat(),
+            "completed": sorted(self.completed),
+            "failed": self.failed,
+        }
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=1)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, self.path)
+        fd = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def prazo_de(
+    *,
+    ate: str | None = None,
+    max_minutos: float | None = None,
+    agora: dt.datetime | None = None,
+) -> dt.datetime | None:
+    """Instante em que a fatia acaba: o mais cedo entre ``--ate`` e ``--max-minutos``.
+
+    ``ate`` é ``HH:MM`` no horário local, a próxima ocorrência depois de ``agora``.
+    """
+    agora = agora or dt.datetime.now().astimezone()
+    candidatos: list[dt.datetime] = []
+    if ate:
+        try:
+            hora = dt.datetime.strptime(ate, "%H:%M").time()
+        except ValueError as exc:
+            raise ValueError(f"--ate espera HH:MM, recebi {ate!r}") from exc
+        alvo = agora.replace(
+            hour=hora.hour, minute=hora.minute, second=0, microsecond=0
+        )
+        if alvo <= agora:
+            alvo += dt.timedelta(days=1)
+        candidatos.append(alvo)
+    if max_minutos is not None:
+        if max_minutos <= 0:
+            raise ValueError("--max-minutos deve ser positivo")
+        candidatos.append(agora + dt.timedelta(minutes=max_minutos))
+    return min(candidatos) if candidatos else None
+
+
+class Parada:
+    """Pedido de parada: sinal (``SIGTERM``/``SIGINT``) e prazo da fatia.
+
+    O sinal interrompe a consulta em andamento (levanta :class:`Interrompido`), exceto
+    dentro de :meth:`protegido`, onde só marca o pedido: a gravação termina e a parada
+    vale na unidade seguinte.
+    """
+
+    def __init__(
+        self,
+        prazo: dt.datetime | None = None,
+        *,
+        relogio: Callable[[], dt.datetime] | None = None,
+    ) -> None:
+        self.prazo = prazo
+        self._relogio = relogio or (lambda: dt.datetime.now().astimezone())
+        self._pedido = threading.Event()
+        self.sinal: int | None = None
+        self._protegido = 0
+        self._antigos: dict[int, Any] = {}
+
+    def pedir(self, sinal: int | None = None) -> None:
+        """Marca o pedido de parada."""
+        if sinal is not None:
+            self.sinal = sinal
+        self._pedido.set()
+
+    def _tratar(self, signum: int, _frame: FrameType | None) -> None:
+        self.pedir(signum)
+        if not self._protegido:
+            raise Interrompido(signal.Signals(signum).name)
+
+    @contextlib.contextmanager
+    def instalar(self) -> Iterator[Parada]:
+        """Instala o tratador de ``SIGTERM`` e ``SIGINT`` (só no thread principal)."""
+        if threading.current_thread() is not threading.main_thread():
+            yield self
+            return
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            self._antigos[signum] = signal.signal(signum, self._tratar)
+        try:
+            yield self
+        finally:
+            for signum, antigo in self._antigos.items():
+                signal.signal(signum, antigo)
+            self._antigos.clear()
+
+    @contextlib.contextmanager
+    def protegido(self) -> Iterator[None]:
+        """Região em que o sinal só marca o pedido."""
+        self._protegido += 1
+        try:
+            yield
+        finally:
+            self._protegido -= 1
+
+    @property
+    def motivo(self) -> str | None:
+        """``sinal``, ``prazo`` ou ``None`` se pode seguir."""
+        if self._pedido.is_set():
+            return "sinal"
+        if self.prazo is not None and self._relogio() >= self.prazo:
+            return "prazo"
+        return None
+
+
+@dataclass
+class ResultadoBackfill:
+    """O que uma execução fez."""
+
+    motivo_da_parada: str = "concluido"
+    unidades: int = 0
+    unidades_ja_feitas: int = 0
+    grupos_concluidos: int = 0
+    grupos_abertos: int = 0
+    grupos_pendentes: int = 0
+    falhas: dict[str, str] = field(default_factory=dict)
+    linhas: int = 0
+    bytes_jornal: int = 0
+    bytes_bruto: int = 0
+    brutos: list[Path] = field(default_factory=list)
+    segundos: float = 0.0
+
+    @property
+    def ok(self) -> bool:
+        """Sem falha pendente."""
+        return not self.falhas
+
+
+def _dir_jornal(saida: Path) -> Path:
+    return saida / ".backfill" / "msc"
+
+
+@contextlib.contextmanager
+def trava(saida: Path) -> Iterator[None]:
+    """Uma execução de cada vez por diretório de saída (``flock``)."""
+    pasta = saida / ".backfill"
+    pasta.mkdir(parents=True, exist_ok=True)
+    with open(pasta / "msc.lock", "w") as fh:
+        try:
+            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise FetchError(
+                f"outro `backfill --msc` já usa {saida} (trava {pasta / 'msc.lock'})"
+            ) from exc
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _consolidar(
+    jornal: Jornal,
+    ente: int,
+    ano: int,
+    saida: Path,
+    hoje: dt.date,
+    *,
+    producer: str,
+    resultado: ResultadoBackfill,
+    url_base: str,
+    agora: dt.datetime,
+) -> None:
+    """Grava os brutos de um (ente, ano) a partir do jornal (uma versão por dataset)."""
+    por_dataset: dict[str, list[dict[str, Any]]] = {
+        DATASET_MOVIMENTO: [],
+        DATASET_SALDO_INICIAL: [],
+    }
+    for chave, rows in jornal.registros().items():
+        tipo = chave.rsplit(":", 1)[1]
+        alvo = DATASET_MOVIMENTO if tipo == MOVIMENTO else DATASET_SALDO_INICIAL
+        por_dataset[alvo].extend(rows)
+    repo = DataRepository(saida)
+    for dataset, rows in por_dataset.items():
+        if not rows:
+            continue
+        destino = repo.path_for_entry(
+            {"group": dataset, "base_id": dataset, "year": ano, "slug": str(ente)},
+            last_modified=hoje,
+        )
+        gravado = gravar_versao(
+            destino,
+            rows,
+            dataset_id=dataset,
+            url=f"{url_base}/msc_*?id_ente={ente}&an_referencia={ano}",
+            source_id=SOURCE_ID,
+            producer=producer,
+            metadata={"ente": ente, "ano": ano, "origem": "backfill-msc"},
+            agora=agora,
+        )
+        if gravado.status != "unchanged":
+            resultado.bytes_bruto += gravado.path.stat().st_size
+            resultado.brutos.append(gravado.path)
+
+
+def executar_msc(
+    api: SiconfiApi,
+    saida: Path,
+    entes: Sequence[Ente],
+    *,
+    parada: Parada,
+    hoje: dt.date | None = None,
+    ano_inicio: int = MSC_ANO_INICIO,
+    ano_fim: int | None = None,
+    reiniciar: bool = False,
+    producer: str = SOURCE_ID,
+    relogio: Callable[[], dt.datetime] | None = None,
+    progresso: Callable[[str], None] | None = None,
+) -> ResultadoBackfill:
+    """Roda a carga da MSC dos ``entes`` (já na ordem desejada) até acabar ou parar.
+
+    Retoma do checkpoint (``reiniciar`` o ignora e apaga os jornais). Não duplica
+    linha: ver o texto do módulo.
+
+    Raises:
+        FonteIndisponivel: :data:`FALHAS_SEGUIDAS_MAXIMAS` grupos seguidos falharam.
+        Interrompido: sinal recebido durante uma consulta (o estado já está salvo).
+    """
+    hoje = hoje or dt.date.today()
+    ano_fim = ano_fim or hoje.year
+    agora_fn = relogio or (lambda: dt.datetime.now(dt.UTC))
+    resultado = ResultadoBackfill()
+    inicio = time.monotonic()
+    aviso = progresso or (lambda _t: None)
+
+    with trava(saida):
+        pasta_jornais = _dir_jornal(saida)
+        checkpoint = Checkpoint(saida / ".backfill" / "msc.json")
+        if reiniciar:
+            for antigo in pasta_jornais.glob("*.jsonl"):
+                antigo.unlink()
+            checkpoint.salvar(agora_fn())
+        else:
+            checkpoint.carregar()
+        falhas_seguidas = 0
+        try:
+            for ente in entes:
+                for ano in range(ano_inicio, ano_fim + 1):
+                    unidades = unidades_do_grupo(ente.cod_ibge, ano, hoje)
+                    if not unidades:
+                        continue
+                    grupo = f"{ente.cod_ibge}:{ano}"
+                    if grupo in checkpoint.completed:
+                        continue
+                    if parada.motivo:
+                        resultado.motivo_da_parada = parada.motivo
+                        return resultado
+                    jornal = Jornal(pasta_jornais / f"{ente.cod_ibge}_{ano}.jsonl")
+                    jornal.reparar()
+                    feitas = jornal.concluidas()
+                    pendentes = [
+                        u
+                        for u in unidades
+                        if u.chave not in feitas
+                        or not unidade_final(u, feitas[u.chave], hoje)
+                    ]
+                    resultado.unidades_ja_feitas += len(unidades) - len(pendentes)
+                    falhou = False
+                    for unidade in pendentes:
+                        if parada.motivo:
+                            resultado.motivo_da_parada = parada.motivo
+                            resultado.grupos_pendentes += 1
+                            return resultado
+                        consulta = consulta_msc(
+                            unidade.ente,
+                            unidade.ano,
+                            unidade.mes,
+                            unidade.classe,
+                            unidade.tipo_valor,
+                        )
+                        try:
+                            rows = api.linhas(consulta.endpoint, consulta.params)
+                        except Exception as exc:
+                            checkpoint.failed[grupo] = f"{unidade.chave}: {exc}"
+                            resultado.falhas[grupo] = checkpoint.failed[grupo]
+                            logger.error("MSC %s falhou: %s", unidade.chave, exc)
+                            falhou = True
+                            break
+                        with parada.protegido():
+                            resultado.bytes_jornal += jornal.acrescentar(
+                                unidade.chave, rows
+                            )
+                        resultado.unidades += 1
+                        resultado.linhas += len(rows)
+                    if falhou:
+                        checkpoint.salvar(agora_fn())
+                        falhas_seguidas += 1
+                        if falhas_seguidas >= FALHAS_SEGUIDAS_MAXIMAS:
+                            resultado.motivo_da_parada = "falhas"
+                            raise FonteIndisponivel(
+                                f"{falhas_seguidas} grupos seguidos com falha; "
+                                f"último: {checkpoint.failed[grupo]}"
+                            )
+                        continue
+                    falhas_seguidas = 0
+                    with parada.protegido():
+                        _consolidar(
+                            jornal,
+                            ente.cod_ibge,
+                            ano,
+                            saida,
+                            hoje,
+                            producer=producer,
+                            resultado=resultado,
+                            url_base=api.base_url,
+                            agora=agora_fn(),
+                        )
+                        checkpoint.failed.pop(grupo, None)
+                        resultado.falhas.pop(grupo, None)
+                        if ano < hoje.year:
+                            checkpoint.completed.add(grupo)
+                            jornal.remover()
+                            resultado.grupos_concluidos += 1
+                        else:
+                            resultado.grupos_abertos += 1
+                        checkpoint.salvar(agora_fn())
+                    aviso(f"{grupo} ({ente.nome}) concluído")
+        finally:
+            resultado.segundos = time.monotonic() - inicio
+    return resultado

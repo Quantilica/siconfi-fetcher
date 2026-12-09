@@ -1,4 +1,4 @@
-"""Coletor e conversor Lake Hive dos dados do SICONFI (entes, extrato de entregas, DCA, RREO, RGF e MSC)."""
+"""Coletor e conversor Lake Hive dos dados do SICONFI do Tesouro Nacional."""
 
 from importlib.metadata import PackageNotFoundError, version
 
