@@ -36,7 +36,6 @@ from __future__ import annotations
 import calendar
 import contextlib
 import datetime as dt
-import fcntl
 import json
 import logging
 import os
@@ -51,6 +50,11 @@ from types import FrameType
 from typing import Any
 
 from quantilica.core.exceptions import FetchError
+
+try:  # sem ``fcntl`` (Windows) a trava de execução única não existe
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 from .bruto import gravar_versao, texto_da_linha
 from .client import SiconfiApi
@@ -399,6 +403,9 @@ def trava(saida: Path) -> Iterator[None]:
     """Uma execução de cada vez por diretório de saída (``flock``)."""
     pasta = saida / ".backfill"
     pasta.mkdir(parents=True, exist_ok=True)
+    if fcntl is None:  # pragma: no cover
+        yield
+        return
     with open(pasta / "msc.lock", "w") as fh:
         try:
             fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
