@@ -169,7 +169,7 @@ def test_sigterm_para_limpo_e_retoma(servidor: Api, tmp_path: Path) -> None:
         if proc.poll() is None:
             proc.kill()
     assert proc.returncode == 0, saida_texto
-    resumo = json.loads(saida_texto[saida_texto.index("{") :])
+    resumo, _ = json.JSONDecoder().raw_decode(saida_texto[saida_texto.index("{") :])
     assert resumo["motivo_da_parada"] == "sinal"
     assert (saida / ".backfill" / "msc.json").is_file()  # checkpoint gravado
 
