@@ -262,7 +262,8 @@ def test_tarefa_semanal_reconfere_mesmo_com_coleta_demorada(
     assert relogio.agora - AGORA > dt.timedelta(hours=3)
 
     manifest = read_manifest_sidecar(caminho)
-    assert manifest is not None and verificado_em(manifest) == AGORA  # início da consulta
+    # o carimbo é o início da consulta
+    assert manifest is not None and verificado_em(manifest) == AGORA
 
     # a próxima execução semanal começa 7 dias depois do início da anterior
     relogio.agora = AGORA + dt.timedelta(days=7)
