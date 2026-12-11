@@ -37,8 +37,11 @@ from quantilica.core.manifests import (
 __all__ = [
     "NORMALIZER",
     "Gravacao",
+    "conferido_sem_linhas",
     "gravar_versao",
     "ler_linhas",
+    "registrar_sem_linhas",
+    "limpar_sem_linhas",
     "serializar",
     "ultima_versao",
     "verificado_em",
@@ -137,6 +140,47 @@ def verificado_em(manifest: DownloadManifest) -> dt.datetime | None:
             continue
         datas.append(data if data.tzinfo else data.replace(tzinfo=dt.UTC))
     return max(datas, default=None)
+
+
+def _estado_sem_linhas(diretorio: Path, nome: str) -> Path:
+    """Arquivo de estado da conferência sem linhas (oculto, ao lado do bruto)."""
+    return diretorio / f".{file_key(nome)}.sem-linhas.json"
+
+
+def registrar_sem_linhas(diretorio: Path, nome: str, agora: dt.datetime) -> Path:
+    """Anota que a fonte foi consultada e ainda não devolveu linhas para ``nome``.
+
+    Não é dado: é um arquivo pequeno e oculto (o conversor do lake e a busca da
+    última versão o ignoram), que só guarda o instante da conferência para a janela
+    de frescor valer também quando a entrada ainda não foi publicada.
+    """
+    destino = _estado_sem_linhas(diretorio, nome)
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    tmp = destino.with_name(destino.name + ".tmp")
+    try:
+        tmp.write_text(
+            json.dumps({"verificado_em": isoformat_utc(agora)}) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(tmp, destino)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return destino
+
+
+def conferido_sem_linhas(diretorio: Path, nome: str) -> dt.datetime | None:
+    """O instante da última conferência sem linhas de ``nome`` (ou ``None``)."""
+    try:
+        texto = json.loads(_estado_sem_linhas(diretorio, nome).read_text("utf-8"))
+        data = dt.datetime.fromisoformat(str(texto["verificado_em"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return data if data.tzinfo else data.replace(tzinfo=dt.UTC)
+
+
+def limpar_sem_linhas(diretorio: Path, nome: str) -> None:
+    """Remove a anotação de conferência sem linhas (a fonte passou a ter dado)."""
+    _estado_sem_linhas(diretorio, nome).unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)

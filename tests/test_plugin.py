@@ -283,3 +283,53 @@ def test_janela_tem_folga_contra_o_atraso_do_agendador(
     # a folga é de horas, não de dias
     monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=5))
     assert app.check_entry(entrada, tmp_path).action == "skip-up-to-date"
+
+
+def test_conferencia_sem_linhas_vale_pela_janela_e_nao_cria_arquivo_de_dado(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entrada = _entrada("rreo", year=2026, periodo=5)  # ainda não publicado
+    caminho = app.download_entry(entrada, tmp_path)
+    assert app.download_skip_reason(entrada, caminho) == "sem-linhas"
+    consultas = len(api.pedidos)
+    assert consultas == 54 + 1  # 54 entes e a lista de entes
+
+    # nada de dado no bruto: o lake não ganha arquivo vazio
+    assert ultima_versao(caminho.parent, caminho.name) is None
+    assert list(tmp_path.rglob("*.jsonl*")) == []
+
+    # a segunda execução, dentro da janela, não repete as 54 consultas
+    item = app.check_entry(entrada, tmp_path)
+    assert (item.action, item.reason) == ("skip-up-to-date", "sem-linhas")
+    assert not item.local_exists
+    app.download_entry(entrada, tmp_path)
+    assert len(api.pedidos) == consultas
+    assert app.download_skip_reason(entrada, caminho) == "sem-linhas"
+
+    # passada a janela, a conferência volta
+    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=8))
+    assert app.check_entry(entrada, tmp_path).action == "download"
+    app.download_entry(entrada, tmp_path)
+    assert len(api.pedidos) == consultas + 54
+
+
+def test_quando_a_fonte_publica_o_dado_vira_versao_e_a_conferencia_vazia_some(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entrada = _entrada("rreo", year=2026, periodo=5)
+    app.download_entry(entrada, tmp_path)
+    api.geradores["rreo"] = lambda p: [{"periodo": int(p["nr_periodo"])}]
+    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=8))
+    caminho = app.download_entry(entrada, tmp_path)
+    assert caminho.exists() and len(ler_linhas(caminho)) == 54
+    assert [p.name for p in caminho.parent.iterdir() if p.name.startswith(".")] == []
+    # com a versão gravada, vale o frescor dela
+    assert app.check_entry(entrada, tmp_path).reason == "verificado-recentemente"
+
+
+def test_force_ignora_a_conferencia_sem_linhas(app, api: Api, tmp_path: Path) -> None:
+    entrada = _entrada("rreo", year=2026, periodo=5)
+    app.download_entry(entrada, tmp_path)
+    antes = len(api.pedidos)
+    app.download_entry(entrada, tmp_path, force=True)
+    assert len(api.pedidos) == antes + 54

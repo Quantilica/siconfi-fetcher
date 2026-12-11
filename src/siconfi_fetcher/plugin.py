@@ -26,7 +26,14 @@ from .backfill import (
     executar_msc,
     prazo_de,
 )
-from .bruto import gravar_versao, ultima_versao, verificado_em
+from .bruto import (
+    conferido_sem_linhas,
+    gravar_versao,
+    limpar_sem_linhas,
+    registrar_sem_linhas,
+    ultima_versao,
+    verificado_em,
+)
 from .catalog import GROUP_ALIASES, GROUPS, list_datasets
 from .client import SiconfiApi, siconfi_client
 from .coleta import (
@@ -125,10 +132,14 @@ class SiconfiFetcherApp(FetcherApp):
         versao = ultima_versao(modelo.parent, modelo.name)
         manifest = read_manifest_sidecar(versao) if versao is not None else None
         conferido = verificado_em(manifest) if manifest is not None else None
+        sem_linhas = conferido_sem_linhas(modelo.parent, modelo.name)
+        razao = RAZAO_RECENTE
+        if sem_linhas is not None and (conferido is None or sem_linhas > conferido):
+            conferido, razao = sem_linhas, RAZAO_SEM_LINHAS
         if conferido is None:
             return None
         idade = self.agora() - conferido
-        return RAZAO_RECENTE if idade < self._janela(entry) - FOLGA_DA_JANELA else None
+        return razao if idade < self._janela(entry) - FOLGA_DA_JANELA else None
 
     def check_entry(self, entry: dict[str, Any], output_dir: Path) -> CheckPlanItem:
         """Veredito sem requisição: pelo bruto local (ver a docstring da classe)."""
@@ -137,14 +148,12 @@ class SiconfiFetcherApp(FetcherApp):
         existente = ultima_versao(local.parent, local.name)
         if not entry.get("download", True):
             acao, razao = "skip-up-to-date", f"nao-baixa: {entry.get('download_note')}"
+        elif razao_pular := self._razao_de_pular(entry, output_dir):
+            acao, razao = "skip-up-to-date", razao_pular
         elif existente is None:
             acao, razao = "download", "not-present"
         else:
-            razao_pular = self._razao_de_pular(entry, output_dir)
-            if razao_pular:
-                acao, razao = "skip-up-to-date", razao_pular
-            else:
-                acao, razao = "download", "janela-de-revalidacao"
+            acao, razao = "download", "janela-de-revalidacao"
         return CheckPlanItem(
             dataset=str(entry.get("group") or eid),
             id=eid,
@@ -203,9 +212,12 @@ class SiconfiFetcherApp(FetcherApp):
         anterior = ultima_versao(modelo.parent, modelo.name)
         self._guardar_encolhimento(entry, anterior, rows, force=force)
         if not rows:
+            # a fonte ainda não publicou: a conferência fica anotada (sem criar dado)
+            registrar_sem_linhas(modelo.parent, modelo.name, inicio)
             with self._lock:
                 self._pulados[destino] = RAZAO_SEM_LINHAS
             return destino
+        limpar_sem_linhas(modelo.parent, modelo.name)
         gravado = gravar_versao(
             destino,
             rows,

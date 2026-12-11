@@ -9,6 +9,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ### Corrigido
 - A reconferência semanal deixava de acontecer: a conferência era carimbada ao fim da coleta e a comparação com a janela de 7 dias não perdoava a duração da coleta nem o atraso do agendador. Agora o carimbo é o instante em que a consulta da entrada começou e toda janela tem folga de 6 horas.
+- A conferência de um período do ano corrente que a fonte ainda não publicou (sem nenhuma linha) se repetia, com as 54 consultas, a cada execução. Agora ela fica anotada em um arquivo oculto e pequeno ao lado do bruto (sem dado e sem arquivo vazio no lake) e a janela de frescor vale para ela; a entrada segue pendente de publicação e é reconferida quando a janela vence.
 
 ## [0.1.0] - 2026-12-09
 
