@@ -1,6 +1,6 @@
 [project]
 name = "siconfi-fetcher"
-version = "0.1.0"
+version = "0.1.1"
 description = "Coletor e conversor Lake Hive dos dados do SICONFI (entes, extrato de entregas, DCA, RREO, RGF e MSC)"
 readme = "README.md"
 authors = [
