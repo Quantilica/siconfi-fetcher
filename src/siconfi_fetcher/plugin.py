@@ -54,6 +54,11 @@ JANELAS: dict[str, tuple[dt.timedelta, dt.timedelta]] = {
 ``ETag`` nem ``Last-Modified``, então o frescor é por idade. Período recente: o ano
 corrente e o anterior; o resto (anos fechados) muda pouco, por retificação."""
 
+FOLGA_DA_JANELA = dt.timedelta(hours=6)
+"""Descontada de toda janela: uma tarefa agendada na mesma cadência da janela começa
+alguns minutos ou horas antes ou depois do horário da execução anterior, e sem a folga
+a reconferência só ocorreria por acaso."""
+
 RAZAO_RECENTE = "verificado-recentemente"
 RAZAO_SEM_MUDANCA = "sem-mudanca"
 RAZAO_SEM_LINHAS = "sem-linhas"
@@ -123,7 +128,7 @@ class SiconfiFetcherApp(FetcherApp):
         if conferido is None:
             return None
         idade = self.agora() - conferido
-        return RAZAO_RECENTE if idade < self._janela(entry) else None
+        return RAZAO_RECENTE if idade < self._janela(entry) - FOLGA_DA_JANELA else None
 
     def check_entry(self, entry: dict[str, Any], output_dir: Path) -> CheckPlanItem:
         """Veredito sem requisição: pelo bruto local (ver a docstring da classe)."""
@@ -166,7 +171,12 @@ class SiconfiFetcherApp(FetcherApp):
         progress: Any = None,
         force: bool = False,
     ) -> Path:
-        """Consulta a API para a entrada e grava o JSONL se o dado mudou."""
+        """Consulta a API para a entrada e grava o JSONL se o dado mudou.
+
+        A conferência é carimbada com o instante em que a consulta começou, não com o
+        fim da coleta: assim a idade da conferência não perde a duração da coleta.
+        """
+        inicio = self.agora()
         destino = self.path_builder(output_dir, entry, self.hoje())
         if dry_run or not entry.get("download", True):
             return destino
@@ -204,7 +214,7 @@ class SiconfiFetcherApp(FetcherApp):
             source_id=self.source_id,
             producer=self.name,
             metadata={"consultas": len(consultas)},
-            agora=self.agora(),
+            agora=inicio,
         )
         if gravado.status == "unchanged":
             with self._lock:

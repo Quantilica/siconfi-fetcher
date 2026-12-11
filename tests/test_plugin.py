@@ -12,7 +12,7 @@ from quantilica.core.exceptions import FetchError
 from quantilica.core.http import HttpClient
 from quantilica.core.manifests import read_manifest_sidecar
 
-from siconfi_fetcher.bruto import ler_linhas, ultima_versao
+from siconfi_fetcher.bruto import ler_linhas, ultima_versao, verificado_em
 from siconfi_fetcher.catalog import list_datasets
 from siconfi_fetcher.plugin import SiconfiFetcherApp, fetcher
 
@@ -231,3 +231,54 @@ def test_sync_do_grupo_pela_cli_e_segunda_rodada_sem_requisicao(
     lista = runner.invoke(app.app, ["list"])
     assert lista.exit_code == 0, lista.output
     assert "msc-movimento" in lista.output
+
+
+# -- janelas de frescor --------------------------------------------------------
+
+
+class Relogio:
+    """Relógio de teste que o gerador da API faz andar durante a coleta."""
+
+    def __init__(self, inicio: dt.datetime) -> None:
+        self.agora = inicio
+
+    def __call__(self) -> dt.datetime:
+        return self.agora
+
+
+def test_tarefa_semanal_reconfere_mesmo_com_coleta_demorada(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    relogio = Relogio(AGORA)
+    monkeypatch.setattr(app, "agora", relogio)
+
+    def gerador(params: dict[str, str]) -> list[dict[str, Any]]:
+        relogio.agora += dt.timedelta(minutes=4)  # a coleta toda leva ~3 h 36 min
+        return _linhas_dca(params)
+
+    api.geradores["dca"] = gerador
+    entrada = _entrada("dca", year=2026)  # período recente: janela de 7 dias
+    caminho = app.download_entry(entrada, tmp_path)
+    assert relogio.agora - AGORA > dt.timedelta(hours=3)
+
+    manifest = read_manifest_sidecar(caminho)
+    assert manifest is not None and verificado_em(manifest) == AGORA  # início da consulta
+
+    # a próxima execução semanal começa 7 dias depois do início da anterior
+    relogio.agora = AGORA + dt.timedelta(days=7)
+    item = app.check_entry(entrada, tmp_path)
+    assert (item.action, item.reason) == ("download", "janela-de-revalidacao")
+
+
+def test_janela_tem_folga_contra_o_atraso_do_agendador(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api.geradores["dca"] = _linhas_dca
+    entrada = _entrada("dca", year=2026)
+    app.download_entry(entrada, tmp_path)
+    # uma execução semanal que começa um pouco antes do horário da anterior
+    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=7, hours=-1))
+    assert app.check_entry(entrada, tmp_path).action == "download"
+    # a folga é de horas, não de dias
+    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=5))
+    assert app.check_entry(entrada, tmp_path).action == "skip-up-to-date"

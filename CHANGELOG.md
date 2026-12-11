@@ -5,6 +5,11 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+- A reconferência semanal deixava de acontecer: a conferência era carimbada ao fim da coleta e a comparação com a janela de 7 dias não perdoava a duração da coleta nem o atraso do agendador. Agora o carimbo é o instante em que a consulta da entrada começou e toda janela tem folga de 6 horas.
+
 ## [0.1.0] - 2026-12-09
 
 ### Adicionado
