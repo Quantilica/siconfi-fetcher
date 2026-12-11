@@ -74,6 +74,12 @@ def _devagar_e_avisar(api: Api, depois_de: int) -> threading.Event:
 
     def hook(endpoint: str, _params: dict[str, str]) -> None:
         if endpoint.startswith("msc_"):
+            if chegou.is_set():
+                # depois do aviso o servidor segura as consultas: o progresso para na
+                # hora e só contam como repetidas as que estavam em voo, qualquer que
+                # seja a velocidade do runner até o kill chegar
+                time.sleep(3)
+                return
             time.sleep(0.02)
             if _msc(api) >= depois_de:
                 chegou.set()
