@@ -123,7 +123,7 @@ def test_depois_da_janela_o_check_manda_baixar_e_dado_igual_nao_gera_versao(
     primeiro = app.download_entry(entrada, tmp_path)
     monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=10))
     assert app.check_entry(entrada, tmp_path).action == "skip-up-to-date"
-    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=31))
+    monkeypatch.setattr(app, "agora", lambda: AGORA + dt.timedelta(days=36))
     item = app.check_entry(entrada, tmp_path)
     assert (item.action, item.reason) == ("download", "janela-de-revalidacao")
 
@@ -333,3 +333,42 @@ def test_force_ignora_a_conferencia_sem_linhas(app, api: Api, tmp_path: Path) ->
     antes = len(api.pedidos)
     app.download_entry(entrada, tmp_path, force=True)
     assert len(api.pedidos) == antes + 54
+
+
+def _fechadas() -> list[dict[str, Any]]:
+    entradas = [
+        e
+        for grupo in ("dca", "rreo", "rgf")
+        for e in list_datasets(grupo, hoje=AGORA.date())
+        if int(e["year"]) < AGORA.year - 1
+    ]
+    assert len(entradas) > 80
+    return entradas
+
+
+def test_janelas_de_anos_fechados_sao_espalhadas_e_deterministicas(app) -> None:
+    entradas = _fechadas()
+    janelas = {e["id"]: app._janela(e) for e in entradas}
+    base = dt.timedelta(days=30)
+
+    # dentro de ±20% da janela de 30 dias e sem todas iguais
+    assert all(base * 0.8 <= j <= base * 1.2 for j in janelas.values())
+    assert all(j >= base * 0.8 for j in janelas.values())
+    dias = Counter(j // dt.timedelta(days=1) for j in janelas.values())
+    assert len(dias) >= 6  # espalhadas por vários dias
+    assert max(dias.values()) <= 0.3 * len(entradas)  # nenhum dia concentra tudo
+
+    # o mesmo id dá sempre a mesma janela
+    assert {e["id"]: app._janela(e) for e in entradas} == janelas
+    # a janela independe do relógio e da ordem da lista
+    assert {e["id"]: app._janela(e) for e in reversed(entradas)} == janelas
+
+
+def test_janelas_do_periodo_recente_nao_sao_espalhadas(app) -> None:
+    recentes = [
+        e
+        for grupo in ("dca", "rreo", "rgf")
+        for e in list_datasets(grupo, hoje=AGORA.date())
+        if int(e["year"]) >= AGORA.year - 1
+    ]
+    assert {app._janela(e) for e in recentes} == {dt.timedelta(days=7)}

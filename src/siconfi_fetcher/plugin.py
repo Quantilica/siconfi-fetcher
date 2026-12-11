@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import resource
 import signal
@@ -59,7 +60,13 @@ JANELAS: dict[str, tuple[dt.timedelta, dt.timedelta]] = {
 }
 """Quanto tempo um bruto conferido vale sem nova consulta, por dataset: a API não manda
 ``ETag`` nem ``Last-Modified``, então o frescor é por idade. Período recente: o ano
-corrente e o anterior; o resto (anos fechados) muda pouco, por retificação."""
+corrente e o anterior; o resto (anos fechados) muda pouco, por retificação, e leva
+um deslocamento fixo por entrada (``ESPALHAMENTO``)."""
+
+ESPALHAMENTO = 0.15
+"""Fração da janela dos anos fechados que cada entrada soma ou subtrai (de forma
+fixa por identificador), para que as reconferências não venham todas juntas na
+mesma execução depois da primeira carga."""
 
 FOLGA_DA_JANELA = dt.timedelta(hours=6)
 """Descontada de toda janela: uma tarefa agendada na mesma cadência da janela começa
@@ -125,7 +132,14 @@ class SiconfiFetcherApp(FetcherApp):
         ano = entry.get("year")
         if ano is None or int(ano) >= self.hoje().year - 1:
             return recente
-        return antigo
+        return antigo + self._deslocamento(entry, antigo)
+
+    @staticmethod
+    def _deslocamento(entry: dict[str, Any], janela: dt.timedelta) -> dt.timedelta:
+        """Deslocamento estável (hash do id da entrada) de até ``ESPALHAMENTO``."""
+        resumo = hashlib.sha256(str(entry["id"]).encode("utf-8")).digest()
+        fracao = int.from_bytes(resumo[:8], "big") / 2**64  # [0, 1)
+        return janela * ((2 * fracao - 1) * ESPALHAMENTO)
 
     def _razao_de_pular(self, entry: dict[str, Any], output_dir: Path) -> str | None:
         modelo = self.path_builder(output_dir, entry, None)
