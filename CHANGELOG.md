@@ -7,6 +7,11 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+## [0.1.2] - 2026-12-11
+
+### Alterado
+- Pisos das dependências corrigidos para as menores versões com as quais a suíte passa (`duckdb>=1.4.2`, `polars>=1.34.0`). O CI passa a testar também o piso (`lowest-direct`).
+
 ## [0.1.1] - 2026-12-11
 
 ### Corrigido
