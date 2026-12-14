@@ -340,7 +340,9 @@ def convert(
     try:
         from siconfi_fetcher import lake
     except ImportError as exc:
-        raise RuntimeError(
+        # Segue ImportError: é o que o `convert` e o `pipeline` do SDK tratam (saída 1
+        # com a instrução de instalação); outro tipo escaparia com traceback.
+        raise ImportError(
             "Conversão para o lake requer o extra 'analysis'. "
             "Instale com: quantilica install siconfi --extra analysis"
         ) from exc
