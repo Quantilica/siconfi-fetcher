@@ -82,7 +82,7 @@ A MSC é o balancete mensal que cada ente envia ao Tesouro no plano de contas pa
 | `ano` | `exercicio` | inteiro | Exercício de referência da matriz. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet. | ano | — |
 | `mes` | `mes_referencia` | inteiro | Mês de referência da matriz. É o mesmo valor da partição mes (o arquivo é por mês), por isso não é gravado dentro do Parquet. | mês | — |
 | `codigo_educacao_saude` | `educacao_saude` | texto | Indicador de educação e saúde: 1 ou 2; nulo na maior parte das linhas. A API não traz a legenda. | — | — |
-| `data_hora_referencia` | `data_referencia` | data e hora | Último dia do mês de referência, às 00:00 UTC (por exemplo 2019-01-31T00:00:00Z). É um instante porque a fonte o grava com hora e Z; a data do mês está em ano e mes. | — | — |
+| `data_fim_mes_referencia` | `data_referencia` | data | Último dia do mês de referência (por exemplo 2019-01-31). A fonte a grava como instante à meia-noite com Z (2019-01-31T00:00:00Z, hora sempre zero); o lake guarda a data. O mês também está em ano e mes. | — | — |
 | `numero_entrada_msc` | `entrada_msc` | inteiro | Número de ordem da linha na matriz; a API não traz legenda. | ordem | — |
 | `codigo_natureza_despesa` | `natureza_despesa` | texto | Código da natureza da despesa, 8 dígitos; só nas classes 5 e 6. | — | — |
 | `ano_inscricao` | `ano_inscricao` | inteiro | Ano de inscrição (restos a pagar); nulo onde não se aplica. | ano | — |
@@ -107,7 +107,7 @@ A MSC é o balancete mensal que cada ente envia ao Tesouro no plano de contas pa
 - **Só o movimento está aqui.** Para o saldo de um mês some o movimento acumulado do ano ao saldo inicial de janeiro (`msc-saldo-inicial`), débito positivo e crédito negativo. A identidade saldo inicial + movimento = saldo final fechou em 16.574 de 16.574 combinações de conta numa verificação de jun/2025 (2 entes, 2 classes, 2026-10-29). O saldo inicial de janeiro pode diferir do saldo final de dezembro por causa dos lançamentos de encerramento.
 - **Mês não entregue vem vazio**, sem erro; o fetcher refaz as unidades vazias dos últimos 90 dias. Em 2026-10-29 o Acre havia retransmitido a MSC de set/2025 (em 28/10/2026): o bruto de um ano fechado pode mudar.
 - **`valor` não tem sinal**: use `natureza_conta` (`D` positivo, `C` negativo). É `float64` porque a fonte entrega double com ruído (por exemplo `9807075.55000001`), que `decimal(18,2)` perderia; em 5,16 milhões de linhas de 4 estados nenhuma é negativa.
-- **`data_hora_referencia` é um instante em UTC** (último dia do mês às 00:00Z), não uma data de calendário; use `ano` e `mes` para o período.
+- **`data_fim_mes_referencia` é uma data** (o último dia do mês de referência, `2019-01-31`). A fonte a grava como instante à meia-noite com `Z` (hora sempre zero, conferido nos 5.386.807 registros do bruto de MSC); o lake guarda só a data. Não é a `competencia` (primeiro dia do mês): use `ano` e `mes` para o período.
 - **Volume.** São Paulo tem 579.859 linhas só em 2025; o conjunto dos 5.598 entes de 2019 a hoje passa de um bilhão de linhas.
 - Conferido em 2026-12-09 com o fetcher 0.1.0: contagem de linhas do lake igual à do bruto (882.385) e 12 unidades pedidas de novo à API, linha a linha, iguais às do bruto.
 

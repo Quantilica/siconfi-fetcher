@@ -2,7 +2,7 @@
 
 [dataset]
 id = "msc-saldo-inicial"
-contract_version = 2
+contract_version = 3
 colunas_extras = "erro"
 
 [[coluna]]
@@ -93,12 +93,12 @@ tipo = "string"
 descricao = "Indicador de educação e saúde: 1 ou 2; nulo na maior parte das linhas. A API não traz a legenda."
 
 [[coluna]]
-nome = "data_hora_referencia"
+nome = "data_fim_mes_referencia"
 nome_na_fonte = ["data_referencia"]
-tipo = "timestamp_utc"
-formato = "iso"
+tipo = "date"
+formato = "ymd_zero"
 obrigatoria = true
-descricao = "Último dia do mês de referência, às 00:00 UTC (por exemplo 2019-01-31T00:00:00Z). É um instante porque a fonte o grava com hora e Z; a data do mês está em ano e mes."
+descricao = "Último dia do mês de referência (por exemplo 2019-01-31). A fonte a grava como instante à meia-noite com Z (2019-01-31T00:00:00Z, hora sempre zero); o lake guarda a data. O mês também está em ano e mes."
 
 [[coluna]]
 nome = "numero_entrada_msc"

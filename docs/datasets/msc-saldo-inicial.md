@@ -79,7 +79,7 @@ O saldo inicial de janeiro de cada ano (`beginning_balance`) da MSC. É o ponto 
 | `ano` | `exercicio` | inteiro | Exercício de referência da matriz. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet. | ano | — |
 | `mes` | `mes_referencia` | inteiro | Mês de referência da matriz (1 a 12); o saldo inicial coletado é o de janeiro. | mês | — |
 | `codigo_educacao_saude` | `educacao_saude` | texto | Indicador de educação e saúde: 1 ou 2; nulo na maior parte das linhas. A API não traz a legenda. | — | — |
-| `data_hora_referencia` | `data_referencia` | data e hora | Último dia do mês de referência, às 00:00 UTC (por exemplo 2019-01-31T00:00:00Z). É um instante porque a fonte o grava com hora e Z; a data do mês está em ano e mes. | — | — |
+| `data_fim_mes_referencia` | `data_referencia` | data | Último dia do mês de referência (por exemplo 2019-01-31). A fonte a grava como instante à meia-noite com Z (2019-01-31T00:00:00Z, hora sempre zero); o lake guarda a data. O mês também está em ano e mes. | — | — |
 | `numero_entrada_msc` | `entrada_msc` | inteiro | Número de ordem da linha na matriz; a API não traz legenda. | ordem | — |
 | `codigo_natureza_despesa` | `natureza_despesa` | texto | Código da natureza da despesa, 8 dígitos; só nas classes 5 e 6. | — | — |
 | `ano_inscricao` | `ano_inscricao` | inteiro | Ano de inscrição (restos a pagar); nulo onde não se aplica. | ano | — |
@@ -103,7 +103,7 @@ O saldo inicial de janeiro de cada ano (`beginning_balance`) da MSC. É o ponto 
 
 - **É só o saldo de janeiro.** Os saldos dos demais meses saem da soma acumulada do movimento (`msc-movimento`); a visão derivada não faz parte desta versão.
 - **`valor` quase não tem sinal**: use `natureza_conta`. Em 222.458 linhas de 4 estados (2019 a 2026) há 49 valores negativos, que a fonte entrega assim (o saldo de uma conta pode vir com sinal trocado). É `float64` porque a fonte entrega double com ruído (por exemplo `9807075.55000001`).
-- **`data_hora_referencia` é um instante em UTC** (último dia do mês às 00:00Z), não uma data de calendário.
+- **`data_fim_mes_referencia` é uma data** (o último dia do mês de referência, `2019-01-31`). A fonte a grava como instante à meia-noite com `Z` (hora sempre zero, conferido nos 5.386.807 registros do bruto de MSC); o lake guarda só a data. Não é a `competencia` (primeiro dia do mês): use `ano` e `mes` para o período.
 - **Pode diferir do saldo final de dezembro anterior** pelos lançamentos de encerramento (não verificado em dados reais nesta versão).
 - Conferido em 2026-12-09 com o fetcher 0.1.0: contagem de linhas do lake igual à do bruto (51.388).
 

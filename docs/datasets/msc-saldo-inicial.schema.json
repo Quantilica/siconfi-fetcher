@@ -95,9 +95,9 @@
       "periodo_fim": "2026"
     },
     {
-      "nome": "data_hora_referencia",
+      "nome": "data_fim_mes_referencia",
       "tipos": [
-        "timestamp[us, tz=UTC]"
+        "date32[day]"
       ],
       "periodo_inicio": "2019",
       "periodo_fim": "2026"

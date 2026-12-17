@@ -34,9 +34,12 @@ from siconfi_fetcher.storage import DataRepository  # noqa: E402
 
 from .fabrica import AGORA, DIA, construir_bruto, linhas, nome  # noqa: E402
 
+# Contratos que subiram de versão; os demais seguem em 2.
+VERSAO_DO_CONTRATO = {"msc-movimento": 3, "msc-saldo-inicial": 3}
 INT32 = "int32"
 DEC2 = "decimal128(18, 2)"
 TS = "timestamp[us, tz=UTC]"
+DATA = "date32[day]"
 
 MSC_ESQUEMA = {
     "tipo_matriz": "string",
@@ -51,7 +54,7 @@ MSC_ESQUEMA = {
     "ano": INT32,
     "mes": INT32,
     "codigo_educacao_saude": "string",
-    "data_hora_referencia": TS,
+    "data_fim_mes_referencia": DATA,
     "numero_entrada_msc": INT32,
     "codigo_natureza_despesa": "string",
     "ano_inscricao": INT32,
@@ -213,7 +216,7 @@ def test_contrato_empacotado_e_achado_pelo_importlib_resources(dataset: str) -> 
 
     assert isinstance(contract, DataContract)
     assert contract.dataset_id == dataset
-    assert contract.version == 2
+    assert contract.version == VERSAO_DO_CONTRATO.get(dataset, 2)
     assert contract.conformado
     assert contract.colunas_extras == "erro"
     assert contrato(dataset) is contract  # cache
@@ -292,7 +295,9 @@ def test_rodape_com_contrato_versao_e_conversor(lake: Path, dataset: str) -> Non
     arquivo = _parquets(lake, dataset)[0]
     meta = {k.decode(): v.decode() for k, v in pq.read_schema(arquivo).metadata.items()}
     assert meta["quantilica.schema_version"] == "2"
-    assert meta["quantilica.contract.version"] == "2"
+    assert meta["quantilica.contract.version"] == str(
+        VERSAO_DO_CONTRATO.get(dataset, 2)
+    )
     assert meta["quantilica.contract.id"] == dataset
     assert meta["quantilica.contract.sha256"] == contrato(dataset).sha256()
     assert meta["quantilica.source_id"] == SOURCE_ID
@@ -302,7 +307,7 @@ def test_rodape_com_contrato_versao_e_conversor(lake: Path, dataset: str) -> Non
         (lake / SOURCE_ID / dataset / "_dataset.json").read_text(encoding="utf-8")
     )
     assert descritor["schema_version"] == 2
-    assert descritor["contract_version"] == 2
+    assert descritor["contract_version"] == VERSAO_DO_CONTRATO.get(dataset, 2)
 
 
 def test_particoes_vem_da_pasta_e_nao_do_arquivo(lake: Path) -> None:
@@ -360,11 +365,11 @@ def test_rreo_e_rgf_valor_float64(lake: Path) -> None:
     assert {r["valor"] for r in _linhas(lake, "rgf")} == {7958992355.03}
 
 
-def test_msc_tipos_e_instante_de_referencia(lake: Path) -> None:
+def test_msc_tipos_e_data_de_referencia(lake: Path) -> None:
     linhas_msc = _linhas(lake, "msc-movimento")
     assert len(linhas_msc) == 6
     r = next(x for x in linhas_msc if x["numero_entrada_msc"] == 6051)
-    assert r["data_hora_referencia"] == dt.datetime(2024, 1, 28, tzinfo=dt.UTC)
+    assert r["data_fim_mes_referencia"] == dt.date(2024, 1, 28)
     assert r["codigo_conta_contabil"] in {"511100000", "611100000"}
     assert r["codigo_ente_ibge"] == "35"
     assert r["classe_conta"] in {5, 6}
@@ -535,6 +540,20 @@ def test_instante_invalido_derruba_o_arquivo(tmp_path: Path) -> None:
     assert "data_hora_status" in resultado.errors[0]
 
 
+def test_data_de_referencia_com_hora_diferente_de_zero_derruba_o_arquivo(
+    tmp_path: Path,
+) -> None:
+    modelo = linhas("msc-movimento")[0]
+    rows = [{**modelo, "data_referencia": "2024-01-28T03:00:00Z"} for _ in range(20)]
+
+    resultado, lago = _converter_com(tmp_path, "msc-movimento", rows)
+
+    assert resultado.converted == 0
+    assert "data_fim_mes_referencia" in resultado.errors[0]
+    assert "2024-01-28T03:00:00Z" in resultado.errors[0]
+    assert not _parquets(lago, "msc-movimento")
+
+
 def test_inteiro_com_fracao_e_falha(tmp_path: Path) -> None:
     rows = [{**linhas("entes")[0], "populacao": 1.5}]
 
@@ -595,7 +614,10 @@ def test_segunda_conversao_pula_e_contrato_editado_reconverte(
         editado = DataContract.from_toml(
             contrato(dataset)
             .to_toml()
-            .replace("contract_version = 2", "contract_version = 3")
+            .replace(
+                f"contract_version = {contrato(dataset).version}",
+                f"contract_version = {contrato(dataset).version + 1}",
+            )
         )
         monkeypatch.setattr(
             "siconfi_fetcher.lake.contrato",
