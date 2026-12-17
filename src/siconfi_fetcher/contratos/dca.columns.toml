@@ -1,0 +1,93 @@
+# Contrato de colunas do dataset siconfi/dca.
+
+[dataset]
+id = "dca"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "ano"
+nome_na_fonte = ["exercicio"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Exercício (ano) de referência da entrega. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "nome_instituicao"
+nome_na_fonte = ["instituicao"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome da instituição que entregou o demonstrativo (governo, prefeitura, assembleia, câmara, tribunal e outras)."
+
+[[coluna]]
+nome = "codigo_ente_ibge"
+nome_na_fonte = ["cod_ibge"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["uf"]
+tipo = "string"
+obrigatoria = true
+descricao = "Sigla da UF do ente."
+
+[[coluna]]
+nome = "anexo"
+nome_na_fonte = ["anexo"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Anexo da DCA: DCA-Anexo I-AB, I-C, I-D, I-E, I-F, I-G ou I-HI (a fonte já trocou o rótulo do mesmo anexo entre anos, com e sem o prefixo DCA)."
+
+[[coluna]]
+nome = "rotulo_anexo"
+nome_na_fonte = ["rotulo"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Rótulo do bloco do anexo (Padrão ou o título de um bloco específico)."
+
+[[coluna]]
+nome = "coluna_anexo"
+nome_na_fonte = ["coluna"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Coluna do anexo: uma data de saldo (por exemplo 31/12/2024) ou um tipo de valor (por exemplo Despesas Empenhadas). Mistura os dois, por isso fica como texto."
+
+[[coluna]]
+nome = "codigo_conta"
+nome_na_fonte = ["cod_conta"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código da conta na DCA, como a fonte publica (por exemplo P1.0.0.0.0.00.00 nas contas padronizadas e DI3.1.91.00.00.00 na despesa)."
+
+[[coluna]]
+nome = "nome_conta"
+nome_na_fonte = ["conta"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome da conta, com o código à frente."
+
+[[coluna]]
+nome = "valor"
+nome_na_fonte = ["valor"]
+tipo = "decimal(18,2)"
+separador_decimal = "."
+unidade = "R$"
+obrigatoria = true
+descricao = "Valor da conta na coluna do anexo, em reais, com duas casas decimais. Pode ser negativo."
+
+[[coluna]]
+nome = "populacao"
+nome_na_fonte = ["populacao"]
+tipo = "int32"
+unidade = "habitantes"
+obrigatoria = true
+descricao = "População do ente usada pelo Tesouro no exercício."

@@ -1,0 +1,169 @@
+# Contrato de colunas do dataset siconfi/msc-movimento.
+
+[dataset]
+id = "msc-movimento"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "tipo_matriz"
+nome_na_fonte = ["tipo_matriz"]
+tipo = "string"
+obrigatoria = true
+descricao = "Tipo da matriz; a coleta cobre só a matriz mensal (MSCC)."
+
+[[coluna]]
+nome = "codigo_ente_ibge"
+nome_na_fonte = ["cod_ibge"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do ente, como texto: 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário."
+
+[[coluna]]
+nome = "classe_conta"
+nome_na_fonte = ["classe_conta"]
+tipo = "int32"
+unidade = "classe (1 a 8)"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Classe da conta contábil, o primeiro dígito da conta: 1 a 4 patrimoniais, 5 e 6 orçamentárias, 7 e 8 de controle."
+
+[[coluna]]
+nome = "codigo_conta_contabil"
+nome_na_fonte = ["conta_contabil"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Conta contábil do plano de contas padrão (PCASP), 9 dígitos, como texto."
+
+[[coluna]]
+nome = "codigo_poder_orgao"
+nome_na_fonte = ["poder_orgao"]
+tipo = "string"
+obrigatoria = true
+descricao = "Código do poder e órgão que escritura a conta, 5 dígitos (10111 é o mais comum)."
+
+[[coluna]]
+nome = "codigo_ano_fonte_recursos"
+nome_na_fonte = ["ano_fonte_recursos"]
+tipo = "string"
+descricao = "Ano de origem da fonte de recursos: 1 ou 2; nulo onde não se aplica."
+
+[[coluna]]
+nome = "codigo_fonte_recursos"
+nome_na_fonte = ["fonte_recursos"]
+tipo = "string"
+descricao = "Código da fonte ou destinação de recursos (4 ou 8 dígitos); nulo onde não se aplica."
+
+[[coluna]]
+nome = "codigo_funcao"
+nome_na_fonte = ["funcao"]
+tipo = "string"
+descricao = "Código da função de governo, 2 dígitos; só nas classes 5 e 6."
+
+[[coluna]]
+nome = "codigo_subfuncao"
+nome_na_fonte = ["subfuncao"]
+tipo = "string"
+descricao = "Código da subfunção de governo, 3 dígitos; só nas classes 5 e 6."
+
+[[coluna]]
+nome = "ano"
+nome_na_fonte = ["exercicio"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Exercício de referência da matriz. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "mes"
+nome_na_fonte = ["mes_referencia"]
+tipo = "int32"
+unidade = "mês"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Mês de referência da matriz. É o mesmo valor da partição mes (o arquivo é por mês), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "codigo_educacao_saude"
+nome_na_fonte = ["educacao_saude"]
+tipo = "string"
+descricao = "Indicador de educação e saúde: 1 ou 2; nulo na maior parte das linhas. A API não traz a legenda."
+
+[[coluna]]
+nome = "data_hora_referencia"
+nome_na_fonte = ["data_referencia"]
+tipo = "timestamp_utc"
+formato = "iso"
+obrigatoria = true
+descricao = "Último dia do mês de referência, às 00:00 UTC (por exemplo 2019-01-31T00:00:00Z). É um instante porque a fonte o grava com hora e Z; a data do mês está em ano e mes."
+
+[[coluna]]
+nome = "numero_entrada_msc"
+nome_na_fonte = ["entrada_msc"]
+tipo = "int32"
+unidade = "ordem"
+obrigatoria = true
+descricao = "Número de ordem da linha na matriz; a API não traz legenda."
+
+[[coluna]]
+nome = "codigo_natureza_despesa"
+nome_na_fonte = ["natureza_despesa"]
+tipo = "string"
+descricao = "Código da natureza da despesa, 8 dígitos; só nas classes 5 e 6."
+
+[[coluna]]
+nome = "ano_inscricao"
+nome_na_fonte = ["ano_inscricao"]
+tipo = "int32"
+unidade = "ano"
+descricao = "Ano de inscrição (restos a pagar); nulo onde não se aplica."
+
+[[coluna]]
+nome = "codigo_natureza_receita"
+nome_na_fonte = ["natureza_receita"]
+tipo = "string"
+descricao = "Código da natureza da receita, 8 dígitos; só em parte das classes 5 e 6."
+
+[[coluna]]
+nome = "valor"
+nome_na_fonte = ["valor"]
+tipo = "float64"
+separador_decimal = "."
+unidade = "R$"
+obrigatoria = true
+descricao = "Valor da conta, em reais; o sinal vem de natureza_conta, mas há valores negativos (a fonte os entrega assim, sobretudo no saldo inicial). É float64 porque a fonte entrega double com ruído (por exemplo 9807075.55000001), que decimal(18,2) perderia."
+
+[[coluna]]
+nome = "natureza_conta"
+nome_na_fonte = ["natureza_conta"]
+tipo = "string"
+obrigatoria = true
+descricao = "Natureza do saldo: D (devedora) ou C (credora)."
+
+[[coluna]]
+nome = "tipo_valor"
+nome_na_fonte = ["tipo_valor"]
+tipo = "string"
+obrigatoria = true
+descricao = "Tipo de valor da consulta: period_change (movimento do mês)."
+
+[[coluna]]
+nome = "codigo_complemento_fonte"
+nome_na_fonte = ["complemento_fonte"]
+tipo = "string"
+descricao = "Código do complemento da fonte de recursos (4 dígitos); nulo na maioria das linhas."
+
+[[coluna]]
+nome = "financeiro_permanente"
+nome_na_fonte = ["financeiro_permanente"]
+tipo = "string"
+descricao = "Indicador financeiro ou permanente, só nas classes 1 e 2: 1 (financeiro) ou 2 (permanente); nulo nas demais."
+
+[[coluna]]
+nome = "divida_consolidada"
+nome_na_fonte = ["divida_consolidada"]
+tipo = "string"
+descricao = "Marca de dívida consolidada, só nas classes 1 e 2: 1; nulo na maioria das linhas."

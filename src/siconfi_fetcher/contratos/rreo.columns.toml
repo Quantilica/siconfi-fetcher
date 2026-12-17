@@ -1,0 +1,123 @@
+# Contrato de colunas do dataset siconfi/rreo.
+
+[dataset]
+id = "rreo"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "ano"
+nome_na_fonte = ["exercicio"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Exercício (ano) de referência da entrega. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "demonstrativo"
+nome_na_fonte = ["demonstrativo"]
+tipo = "string"
+obrigatoria = true
+descricao = "Tipo de demonstrativo; só RREO (Relatório Resumido de Execução Orçamentária)."
+
+[[coluna]]
+nome = "periodo"
+nome_na_fonte = ["periodo"]
+tipo = "int32"
+unidade = "período"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Bimestre do demonstrativo. É o mesmo valor da partição periodo (o arquivo é por período), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "periodicidade"
+nome_na_fonte = ["periodicidade"]
+tipo = "string"
+obrigatoria = true
+descricao = "Periodicidade do relatório; B (bimestral)."
+
+[[coluna]]
+nome = "nome_instituicao"
+nome_na_fonte = ["instituicao"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome da instituição que entregou o demonstrativo (governo, prefeitura, assembleia, câmara, tribunal e outras)."
+
+[[coluna]]
+nome = "codigo_ente_ibge"
+nome_na_fonte = ["cod_ibge"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["uf"]
+tipo = "string"
+obrigatoria = true
+descricao = "Sigla da UF do ente."
+
+[[coluna]]
+nome = "populacao"
+nome_na_fonte = ["populacao"]
+tipo = "int32"
+unidade = "habitantes"
+obrigatoria = true
+descricao = "População do ente usada pelo Tesouro no exercício."
+
+[[coluna]]
+nome = "anexo"
+nome_na_fonte = ["anexo"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Anexo do RREO: RREO-Anexo 01 a RREO-Anexo 14."
+
+[[coluna]]
+nome = "esfera"
+nome_na_fonte = ["esfera"]
+tipo = "string"
+obrigatoria = true
+descricao = "Esfera do ente: E (estado ou Distrito Federal) ou M (município)."
+
+[[coluna]]
+nome = "rotulo_anexo"
+nome_na_fonte = ["rotulo"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Rótulo do bloco do anexo (Padrão ou o título de um bloco específico)."
+
+[[coluna]]
+nome = "coluna_anexo"
+nome_na_fonte = ["coluna"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Coluna do anexo (previsão, realização, percentual, mês relativo como <MR-3> e outras), como a fonte publica."
+
+[[coluna]]
+nome = "codigo_conta"
+nome_na_fonte = ["cod_conta"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código da conta do RREO, como a fonte publica (por exemplo RREO3ReceitaDeContribuicoes)."
+
+[[coluna]]
+nome = "nome_conta"
+nome_na_fonte = ["conta"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome da conta do RREO."
+
+[[coluna]]
+nome = "valor"
+nome_na_fonte = ["valor"]
+tipo = "float64"
+separador_decimal = "."
+unidade = "R$ ou %"
+obrigatoria = true
+descricao = "Valor da conta na coluna do anexo. É em reais, ou em percentual nas colunas cujo nome começa por % (por isso a coluna é float64, não decimal). Pode ser negativo."

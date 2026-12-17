@@ -18,12 +18,18 @@ dataset             partições         um bruto vira
 ``entes`` é um retrato sobrescrito inteiro, sem data no dado: fica sem ``ano=`` e o lake
 guarda só o retrato vigente (as versões anteriores seguem no bruto).
 
-Fidelidade à fonte: nenhuma chave do JSON é descartada nem renomeada. Os códigos e os
-rótulos ficam como texto (os inteiros viram texto: ``cod_ibge``, ``cnpj``), os campos
-numéricos da fonte (``valor``, ``populacao``, ``exercicio``, ``periodo``...) mantêm o
-tipo. A única coluna que o lake não repete dentro do arquivo é a que coincide com uma
-chave de partição (``periodo`` em RREO e RGF, ``mes_referencia`` não): ela vem do nome
-da pasta.
+O Parquet é tipado (``quantilica.schema_version`` 2). Cada dataset tem um contrato de
+colunas, empacotado em ``contratos/<dataset_id>.columns.toml`` e lido por
+:func:`contrato`: ele dá o nome de cada coluna no lake, casa-a com a chave do JSON
+(``nome_na_fonte``) e diz como é lida (inteiros, ``valor`` decimal ou ``float64``,
+instantes ``AAAA-MM-DDThh:mm:ssZ``, sinalizador ``1``/``0`` de capital). Os códigos
+(``cod_ibge``, ``cnpj``, contas, fontes de recursos) ficam como texto, mesmo quando a
+API os manda como número. Uma chave do JSON que o contrato não declara é erro, e um
+valor que não converte, além da tolerância do contrato, também. As colunas que a API
+só manda em parte dos endpoints (as da MSC) são opcionais no contrato e ficam nulas
+quando o bruto não as traz. A única coluna que o lake não repete dentro do arquivo é a
+que coincide com uma chave de partição (``ano``; ``periodo`` em RREO e RGF; ``mes`` na
+MSC mensal): ela vem do nome da pasta.
 """
 
 from __future__ import annotations
@@ -32,13 +38,17 @@ import gzip
 import io
 import logging
 import re
+from functools import cache
+from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 
 try:
     import polars as pl
     from quantilica.analytics.lake import ConvertResult, LakeWriter, output_id
+    from quantilica.analytics.schema import DataContract
     from quantilica.core.lake import (
+        SCHEMA_VERSION,
         DatasetDescriptor,
         Planned,
         file_key,
@@ -80,57 +90,40 @@ logger = logging.getLogger(__name__)
 _ANO = re.compile(r"^[a-z0-9-]+?_(\d{4})(?:_|$)")
 _PERIODO = re.compile(r"_(?:bim|quad)(\d)-")
 
-INT_COLUMNS = (
-    "exercicio",
-    "populacao",
-    "periodo",
-    "classe_conta",
-    "mes_referencia",
-    "entrada_msc",
-)
-FLOAT_COLUMNS = ("valor",)
-"""Colunas numéricas da fonte; as demais viram texto (códigos, rótulos, datas)."""
+CONTRACTS_PACKAGE = "siconfi_fetcher"
+CONTRACTS_DIR = "contratos"
+CONTRACT_SUFFIX = ".columns.toml"
 
 
-MSC_COLUNAS = (
-    "tipo_matriz",
-    "cod_ibge",
-    "classe_conta",
-    "conta_contabil",
-    "poder_orgao",
-    "ano_fonte_recursos",
-    "fonte_recursos",
-    "funcao",
-    "subfuncao",
-    "exercicio",
-    "mes_referencia",
-    "educacao_saude",
-    "data_referencia",
-    "entrada_msc",
-    "natureza_despesa",
-    "ano_inscricao",
-    "natureza_receita",
-    "valor",
-    "natureza_conta",
-    "tipo_valor",
-    "complemento_fonte",
-    "financeiro_permanente",
-    "divida_consolidada",
-)
-COLUNAS_DECLARADAS: dict[str, tuple[str, ...]] = {
-    "msc-movimento": MSC_COLUNAS,
-    "msc-saldo-inicial": MSC_COLUNAS,
-}
-"""Colunas que todo arquivo do dataset tem no lake. A API de cada endpoint da MSC
-devolve um conjunto de chaves (``financeiro_permanente`` e ``divida_consolidada`` só
-vêm nas classes patrimoniais): um bruto sem esses dados ganha a coluna com nulos, para
-que todos os Parquets tenham o mesmo esquema. Chave nova da fonte entra como coluna."""
+@cache
+def contrato(dataset_id: str) -> DataContract:
+    """Devolve o contrato de colunas empacotado de ``dataset_id`` (com cache).
+
+    O contrato é ``contratos/<dataset_id>.columns.toml`` dentro do pacote, lido por
+    :mod:`importlib.resources` para funcionar também a partir de um wheel.
+
+    Raises:
+        FileNotFoundError: O dataset não tem contrato empacotado.
+        ContratoInvalido: O contrato quebra as regras de um contrato tipado.
+    """
+    recurso = (
+        resources.files(CONTRACTS_PACKAGE)
+        / CONTRACTS_DIR
+        / f"{dataset_id}{CONTRACT_SUFFIX}"
+    )
+    if not recurso.is_file():
+        raise FileNotFoundError(
+            f"sem contrato de colunas empacotado para {dataset_id!r}"
+        )
+    return DataContract.from_toml(recurso.read_text(encoding="utf-8"))
 
 
-def _tipos_declarados() -> dict[str, Any]:
-    tipos: dict[str, Any] = dict.fromkeys(INT_COLUMNS, pl.Int64)
-    tipos.update(dict.fromkeys(FLOAT_COLUMNS, pl.Float64))
-    return tipos
+def _uma_linha(exc: BaseException, limite: int = 600) -> str:
+    """A mensagem de erro numa linha só, para que a coluna e os exemplos da falha de
+    conversão não se percam (o motor lista as colunas nas linhas depois da primeira)."""
+    partes = [linha.strip() for linha in str(exc).splitlines() if linha.strip()]
+    texto = " ".join(partes) if partes else repr(exc)
+    return texto if len(texto) <= limite else texto[: limite - 1] + "…"
 
 
 def ano_do_nome(path: Path) -> int:
@@ -160,14 +153,14 @@ def particoes_do_nome(dataset: str, path: Path) -> dict[str, Any]:
     return particoes
 
 
-def quadro(path: Path, dataset: str | None = None) -> pl.DataFrame:
-    """O DataFrame de um bruto: tipos da fonte onde declarados, o resto como texto.
+def quadro(path: Path) -> pl.DataFrame:
+    """O DataFrame de um bruto, com os tipos que o JSON traz.
 
-    Com ``dataset``, as colunas de :data:`COLUNAS_DECLARADAS` que o bruto não traz
-    entram como texto nulo.
-
-    Colunas só de nulo e inteiros fora da lista de números (códigos) viram texto, para
-    que todo arquivo do dataset tenha o mesmo esquema.
+    Inteiros e textos entram como vieram. As colunas só de nulos (tipo nulo) e os
+    números de ponto flutuante viram texto: o contrato lê o texto exato do número
+    (``valor`` decimal ou ``float64``) em vez de um ``float64`` já arredondado, e uma
+    coluna sem nenhum valor ainda leva o tipo do contrato. A conversão para os tipos
+    finais e a renomeação são do contrato (:func:`contrato`).
     """
     aberto = gzip.open if path.name.endswith(".gz") else open
     with aberto(path, "rb") as fh:
@@ -175,20 +168,12 @@ def quadro(path: Path, dataset: str | None = None) -> pl.DataFrame:
     if not dados.strip():
         return pl.DataFrame()
     frame = pl.read_ndjson(io.BytesIO(dados), infer_schema_length=None)
-    declarados = _tipos_declarados()
-    casts = []
-    for nome, tipo in frame.schema.items():
-        if nome in declarados:
-            casts.append(pl.col(nome).cast(declarados[nome]))
-        elif tipo == pl.Null or tipo.is_integer():
-            casts.append(pl.col(nome).cast(pl.Utf8))
-    frame = frame.with_columns(casts) if casts else frame
-    faltam = [
-        pl.lit(None, dtype=pl.Utf8).alias(c)
-        for c in COLUNAS_DECLARADAS.get(dataset or "", ())
-        if c not in frame.columns
+    casts = [
+        pl.col(nome).cast(pl.Utf8)
+        for nome, tipo in frame.schema.items()
+        if tipo == pl.Null or tipo.is_float()
     ]
-    return frame.with_columns(faltam) if faltam else frame
+    return frame.with_columns(casts) if casts else frame
 
 
 def _arquivos(input_dir: Path, dataset: str) -> list[Path]:
@@ -215,6 +200,7 @@ def _writer(lake_dir: Path, dataset: str, *, force: bool) -> LakeWriter:
             alias=dataset.replace("-", "_"),
             partition_keys=chaves,
             partition_types=partition_types_for(chaves),
+            schema_version=SCHEMA_VERSION,
         ),
         force=force,
     )
@@ -270,9 +256,7 @@ class SiconfiLakeConverter:
                 try:
                     self._converter_um(escritor, dataset, path, resultado)
                 except Exception as exc:  # noqa: BLE001 - um arquivo não derruba os demais
-                    mensagem = str(exc).strip()
-                    primeira = mensagem.splitlines()[0] if mensagem else repr(exc)
-                    resultado.errors.append(f"{path.name}: {primeira}")
+                    resultado.errors.append(f"{path.name}: {_uma_linha(exc)}")
         return resultado
 
     def _converter_um(
@@ -283,11 +267,15 @@ class SiconfiLakeConverter:
             self._converter_msc_movimento(escritor, path, marca, resultado)
             return
         particoes = particoes_do_nome(dataset, path)
-        if escritor.is_current(path, partitions=particoes):
+        if escritor.is_current(path, partitions=particoes, contract=contrato(dataset)):
             resultado.skipped += 1
             return
         escrito = escritor.write_polars(
-            quadro(path, dataset), path, partitions=particoes, converter=marca
+            quadro(path),
+            path,
+            partitions=particoes,
+            contract=contrato(dataset),
+            converter=marca,
         )
         if escrito.status == "skipped":
             resultado.skipped += 1
@@ -299,10 +287,13 @@ class SiconfiLakeConverter:
     ) -> None:
         """Um bruto por (ente, ano) vira um Parquet por mês (``ano=/mes=``)."""
         ano = ano_do_nome(path)
-        if not escritor.force and escritor.origin_complete(path):
+        contract = contrato("msc-movimento")
+        if not escritor.force and escritor.origin_complete(
+            path, contract_version=contract.version
+        ):
             resultado.skipped += 1
             return
-        frame = quadro(path, "msc-movimento")
+        frame = quadro(path)
         if frame.is_empty():
             return
         meses = sorted(frame["mes_referencia"].unique().drop_nulls().to_list())
@@ -314,6 +305,7 @@ class SiconfiLakeConverter:
                 fatia,
                 path,
                 partitions={"ano": ano, "mes": f"{mes:02d}"},
+                contract=contract,
                 converter=marca,
                 origin_outputs=saidas,
             )

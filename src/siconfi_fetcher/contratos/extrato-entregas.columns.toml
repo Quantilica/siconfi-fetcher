@@ -1,0 +1,91 @@
+# Contrato de colunas do dataset siconfi/extrato-entregas.
+
+[dataset]
+id = "extrato-entregas"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "ano"
+nome_na_fonte = ["exercicio"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Exercício (ano) de referência da entrega. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet."
+
+[[coluna]]
+nome = "codigo_ente_ibge"
+nome_na_fonte = ["cod_ibge"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário."
+
+[[coluna]]
+nome = "populacao"
+nome_na_fonte = ["populacao"]
+tipo = "int32"
+unidade = "habitantes"
+obrigatoria = true
+descricao = "População do ente usada pelo Tesouro no exercício."
+
+[[coluna]]
+nome = "nome_instituicao"
+nome_na_fonte = ["instituicao"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome da instituição que entregou o demonstrativo (governo, prefeitura, assembleia, câmara, tribunal e outras)."
+
+[[coluna]]
+nome = "entregavel"
+nome_na_fonte = ["entregavel"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "O que foi entregue: Relatório Resumido de Execução Orçamentária, Relatório de Gestão Fiscal, Balanço Anual (DCA), MSC Agregada ou MSC Encerramento."
+
+[[coluna]]
+nome = "periodo"
+nome_na_fonte = ["periodo"]
+tipo = "int32"
+unidade = "período"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Período da entrega, na periodicidade do entregável: 1 a 6 (bimestre), 1 a 3 (quadrimestre), 1 a 12 (mês da MSC) ou 1 (anual)."
+
+[[coluna]]
+nome = "periodicidade"
+nome_na_fonte = ["periodicidade"]
+tipo = "string"
+obrigatoria = true
+descricao = "Periodicidade do entregável: B (bimestral), Q (quadrimestral), M (mensal) ou A (anual)."
+
+[[coluna]]
+nome = "status_relatorio"
+nome_na_fonte = ["status_relatorio"]
+tipo = "string"
+obrigatoria = true
+descricao = "Situação do relatório: HO (homologado) ou RE (retificado); nulo nas MSC, que não têm situação."
+
+[[coluna]]
+nome = "data_hora_status"
+nome_na_fonte = ["data_status"]
+tipo = "timestamp_utc"
+formato = "iso"
+obrigatoria = true
+descricao = "Instante da última transmissão da entrega, em UTC (a fonte grava com o sufixo Z)."
+
+[[coluna]]
+nome = "forma_envio"
+nome_na_fonte = ["forma_envio"]
+tipo = "string"
+obrigatoria = true
+descricao = "Forma de envio da entrega: CSV, XML, M, P ou F. A API não traz a legenda das letras."
+
+[[coluna]]
+nome = "tipo_relatorio"
+nome_na_fonte = ["tipo_relatorio"]
+tipo = "string"
+obrigatoria = true
+descricao = "Tipo do relatório: só P aparece; nos demais é nulo."

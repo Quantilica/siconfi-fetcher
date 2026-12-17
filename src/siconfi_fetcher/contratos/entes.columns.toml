@@ -1,0 +1,75 @@
+# Contrato de colunas do dataset siconfi/entes.
+
+[dataset]
+id = "entes"
+contract_version = 2
+colunas_extras = "erro"
+
+[[coluna]]
+nome = "codigo_ente_ibge"
+nome_na_fonte = ["cod_ibge"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário."
+
+[[coluna]]
+nome = "nome_ente"
+nome_na_fonte = ["ente"]
+tipo = "string"
+obrigatoria = true
+descricao = "Nome do ente (município, estado, Distrito Federal ou União), como a fonte publica."
+
+[[coluna]]
+nome = "e_capital"
+nome_na_fonte = ["capital"]
+tipo = "bool"
+verdadeiro = ["1"]
+falso = ["0"]
+obrigatoria = true
+descricao = "Verdadeiro quando o ente é capital de estado (1 na fonte, que o grava com espaços à direita, como 1 seguido de dois espaços) e falso caso contrário (0). Brasília conta como capital."
+
+[[coluna]]
+nome = "sigla_regiao"
+nome_na_fonte = ["regiao"]
+tipo = "string"
+obrigatoria = true
+descricao = "Sigla da região do ente: NO, NE, SE, SU ou CO; BR para a União."
+
+[[coluna]]
+nome = "sigla_uf"
+nome_na_fonte = ["uf"]
+tipo = "string"
+obrigatoria = true
+descricao = "Sigla da UF do ente. Nos estados e no Distrito Federal a API manda BR (o ente é a própria UF, e o código de 2 dígitos o identifica); na União vem nulo."
+
+[[coluna]]
+nome = "esfera"
+nome_na_fonte = ["esfera"]
+tipo = "string"
+obrigatoria = true
+descricao = "Esfera de governo do ente: U (União), E (estado), D (Distrito Federal) ou M (município)."
+
+[[coluna]]
+nome = "ano"
+nome_na_fonte = ["exercicio"]
+tipo = "int32"
+unidade = "ano"
+obrigatoria = true
+descricao = "Exercício da população do retrato: o ano corrente, não uma série."
+
+[[coluna]]
+nome = "populacao"
+nome_na_fonte = ["populacao"]
+tipo = "int32"
+unidade = "habitantes"
+obrigatoria = true
+descricao = "População do ente no exercício; a da União não é a do país."
+
+[[coluna]]
+nome = "cnpj"
+nome_na_fonte = ["cnpj"]
+tipo = "string"
+obrigatoria = true
+chave_cruzamento = true
+descricao = "CNPJ do ente, 14 dígitos, sem máscara."
