@@ -1,39 +1,31 @@
 {
   "fonte": "siconfi",
   "dataset": "dca",
-  "gerado_em": "2026-12-09T22:38:02+00:00",
+  "gerado_em": "2026-12-17T15:17:07+00:00",
   "particoes": [
     "ano"
   ],
   "colunas": [
     {
-      "nome": "exercicio",
+      "nome": "nome_instituicao",
       "tipos": [
-        "int64"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "instituicao",
+      "nome": "codigo_ente_ibge",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "cod_ibge",
+      "nome": "sigla_uf",
       "tipos": [
-        "large_string"
-      ],
-      "periodo_inicio": "2024",
-      "periodo_fim": "2024"
-    },
-    {
-      "nome": "uf",
-      "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
@@ -41,39 +33,39 @@
     {
       "nome": "anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "rotulo",
+      "nome": "rotulo_anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "coluna",
+      "nome": "coluna_anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "cod_conta",
+      "nome": "codigo_conta",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
     },
     {
-      "nome": "conta",
+      "nome": "nome_conta",
       "tipos": [
-        "large_string"
+        "string"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
@@ -81,7 +73,7 @@
     {
       "nome": "valor",
       "tipos": [
-        "double"
+        "decimal128(18, 2)"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"
@@ -89,7 +81,7 @@
     {
       "nome": "populacao",
       "tipos": [
-        "int64"
+        "int32"
       ],
       "periodo_inicio": "2024",
       "periodo_fim": "2024"

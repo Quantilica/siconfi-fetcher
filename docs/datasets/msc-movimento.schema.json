@@ -1,7 +1,7 @@
 {
   "fonte": "siconfi",
   "dataset": "msc-movimento",
-  "gerado_em": "2026-12-09T22:38:02+00:00",
+  "gerado_em": "2026-12-17T15:17:07+00:00",
   "particoes": [
     "ano",
     "mes"
@@ -10,187 +10,171 @@
     {
       "nome": "tipo_matriz",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "cod_ibge",
+      "nome": "codigo_ente_ibge",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "classe_conta",
       "tipos": [
-        "int64"
+        "int32"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "conta_contabil",
+      "nome": "codigo_conta_contabil",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "poder_orgao",
+      "nome": "codigo_poder_orgao",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "ano_fonte_recursos",
+      "nome": "codigo_ano_fonte_recursos",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "fonte_recursos",
+      "nome": "codigo_fonte_recursos",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "funcao",
+      "nome": "codigo_funcao",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "subfuncao",
+      "nome": "codigo_subfuncao",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "exercicio",
+      "nome": "codigo_educacao_saude",
       "tipos": [
-        "int64"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "mes_referencia",
+      "nome": "data_hora_referencia",
       "tipos": [
-        "int64"
+        "timestamp[us, tz=UTC]"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "educacao_saude",
+      "nome": "numero_entrada_msc",
       "tipos": [
-        "large_string"
+        "int32"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "data_referencia",
+      "nome": "codigo_natureza_despesa",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
-    },
-    {
-      "nome": "entrada_msc",
-      "tipos": [
-        "int64"
-      ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
-    },
-    {
-      "nome": "natureza_despesa",
-      "tipos": [
-        "large_string"
-      ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "ano_inscricao",
       "tipos": [
-        "large_string"
+        "int32"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "natureza_receita",
+      "nome": "codigo_natureza_receita",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "valor",
       "tipos": [
         "double"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "natureza_conta",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "tipo_valor",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
-      "nome": "complemento_fonte",
+      "nome": "codigo_complemento_fonte",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "financeiro_permanente",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     },
     {
       "nome": "divida_consolidada",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025-01",
-      "periodo_fim": "2025-12"
+      "periodo_inicio": "2019-01",
+      "periodo_fim": "2026-11"
     }
   ],
-  "arquivos": 24
+  "arquivos": 319
 }

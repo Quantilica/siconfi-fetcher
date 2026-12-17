@@ -12,11 +12,11 @@ dataset:
   unidade: "o saldo inicial de uma conta (com detalhamento) de um ente em janeiro"
   granularidade: {espacial: "ente", temporal: "ano (janeiro)"}
   formato_bruto: "JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes"
-  lake: {estado: convertido, particoes: [ano], chave: [cod_ibge, classe_conta, conta_contabil, poder_orgao, natureza_conta, entrada_msc], colunas: 23}
-  unidades_de_medida: {valor: "R$", exercicio: "ano", classe_conta: "classe (1 a 8)", mes_referencia: "mês (1 a 12)", entrada_msc: "número de ordem"}
+  lake: {estado: convertido, particoes: [ano], chave: [codigo_ente_ibge, classe_conta, codigo_conta_contabil, codigo_poder_orgao, natureza_conta, numero_entrada_msc], colunas: 22}
+  unidades_de_medida: {valor: "R$", classe_conta: "classe (1 a 8)", mes: "mês (1 a 12)", numero_entrada_msc: "número de ordem", ano_inscricao: "ano"}
   dados_pessoais: nenhum
   eras: []
-  revisado_em: 2026-12-09
+  revisado_em: 2026-12-17
   versao_fetcher: 0.1.0
 ---
 
@@ -43,12 +43,12 @@ O saldo inicial de janeiro de cada ano (`beginning_balance`) da MSC. É o ponto 
 | Formato bruto | JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes |
 | Estado no lake | convertido |
 | Partições | `ano` |
-| Chave | `cod_ibge`, `classe_conta`, `conta_contabil`, `poder_orgao`, `natureza_conta`, `entrada_msc` |
-| Colunas | 23 |
-| Unidades de medida | `valor`: R$; `exercicio`: ano; `classe_conta`: classe (1 a 8); `mes_referencia`: mês (1 a 12); `entrada_msc`: número de ordem |
+| Chave | `codigo_ente_ibge`, `classe_conta`, `codigo_conta_contabil`, `codigo_poder_orgao`, `natureza_conta`, `numero_entrada_msc` |
+| Colunas | 22 |
+| Unidades de medida | `valor`: R$; `classe_conta`: classe (1 a 8); `mes`: mês (1 a 12); `numero_entrada_msc`: número de ordem; `ano_inscricao`: ano |
 | Dados pessoais | nenhum |
 | Eras | nenhuma |
-| Revisado em | 2026-12-09 |
+| Revisado em | 2026-12-17 |
 | Versão do fetcher | 0.1.0 |
 
 ## Origem e coleta
@@ -59,49 +59,51 @@ O saldo inicial de janeiro de cada ano (`beginning_balance`) da MSC. É o ponto 
 
 ## Conteúdo
 
-- Acre e São Paulo, 2025, coletados em 2026-12-09: 51.388 linhas (15.833 do Acre e 35.555 de São Paulo), todas de janeiro (`mes_referencia = 1`).
+- Acre e São Paulo, 2025, coletados em 2026-12-09: 51.388 linhas (15.833 do Acre e 35.555 de São Paulo), todas de janeiro (`mes` = 1).
 - Linhas por classe: 1 (4.090), 2 (2.087), 3 (377), 4 (150), 5 (17.064), 6 (24.945), 7 (671) e 8 (2.004).
-- `natureza_conta`: `D` (35.879) e `C` (15.509); nenhum valor negativo.
+- `natureza_conta`: `D` (35.879) e `C` (15.509); nenhum valor negativo nessa amostra (mas veja Cuidados de uso).
 
 ## Variáveis
 
 | Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
 |---|---|---|---|---|---|
-| `tipo_matriz` | `tipo_matriz` | texto | Tipo da matriz; a fase coleta só a mensal | `MSCC` | todo |
-| `cod_ibge` | `cod_ibge` | texto | Código IBGE do ente | 2 dígitos (estado) ou 7 (município) | todo |
-| `classe_conta` | `classe_conta` | inteiro | Classe da conta contábil (primeiro dígito da conta) | 1 a 4 patrimoniais, 5 e 6 orçamentárias, 7 e 8 de controle | todo |
-| `conta_contabil` | `conta_contabil` | texto | Conta contábil do plano de contas padrão (PCASP) | 9 dígitos | todo |
-| `poder_orgao` | `poder_orgao` | texto | Poder e órgão que escritura a conta | 5 dígitos; `10111` é o mais comum (768.455 de 882.385 linhas) | todo |
-| `ano_fonte_recursos` | `ano_fonte_recursos` | texto | Ano de origem da fonte de recursos | `1` ou `2`; nulo onde não se aplica | todo |
-| `fonte_recursos` | `fonte_recursos` | texto | Fonte ou destinação de recursos | código; nulo onde não se aplica | todo |
-| `funcao` | `funcao` | texto | Função de governo; só nas classes 5 e 6 | 2 dígitos; nulo nas demais | todo |
-| `subfuncao` | `subfuncao` | texto | Subfunção de governo; só nas classes 5 e 6 | 3 dígitos; nulo nas demais | todo |
-| `exercicio` | `exercicio` | inteiro | Exercício de referência | AAAA | todo |
-| `mes_referencia` | `mes_referencia` | inteiro | Mês de referência da matriz | 1 a 12 | todo |
-| `educacao_saude` | `educacao_saude` | texto | Indicador de educação e saúde; vazio em todas as linhas conferidas (2026-12-09) | nulo | todo |
-| `data_referencia` | `data_referencia` | texto | Último dia do mês de referência, às 00:00 UTC | AAAA-MM-DDT00:00:00Z | todo |
-| `entrada_msc` | `entrada_msc` | inteiro | Número de ordem da linha na matriz (sem legenda na API) | inteiro | todo |
-| `natureza_despesa` | `natureza_despesa` | texto | Natureza da despesa; só nas classes 5 e 6 | 8 dígitos; nulo nas demais | todo |
-| `ano_inscricao` | `ano_inscricao` | texto | Ano de inscrição (restos a pagar) | AAAA; nulo onde não se aplica | todo |
-| `natureza_receita` | `natureza_receita` | texto | Natureza da receita; só em parte das classes 5 e 6 | 8 dígitos; nulo nas demais | todo |
-| `valor` | `valor` | decimal | Valor da conta; o sinal vem de `natureza_conta`, o valor é não negativo | R$ | todo |
-| `natureza_conta` | `natureza_conta` | texto | Natureza do saldo | `D` devedora, `C` credora | todo |
-| `tipo_valor` | `tipo_valor` | texto | Tipo de valor da consulta | `beginning_balance` (saldo inicial) | todo |
-| `complemento_fonte` | `complemento_fonte` | texto | Complemento da fonte de recursos | código; nulo na maioria das linhas | todo |
-| `financeiro_permanente` | `financeiro_permanente` | texto | Indicador financeiro/permanente; só nas classes 1 e 2 | `1` financeiro, `2` permanente; nulo nas demais | todo |
-| `divida_consolidada` | `divida_consolidada` | texto | Marca de dívida consolidada; só nas classes 1 e 2 | `1`; nulo na maioria das linhas | todo |
-| `ano` | nome do arquivo bruto | inteiro | Ano do nome do arquivo bruto (igual a `exercicio`); é a partição | AAAA | todo |
+| `tipo_matriz` | `tipo_matriz` | texto | Tipo da matriz; a coleta cobre só a matriz mensal (MSCC). | — | — |
+| `codigo_ente_ibge` | `cod_ibge` | texto | Código IBGE do ente, como texto: 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário. | — | — |
+| `classe_conta` | `classe_conta` | inteiro | Classe da conta contábil, o primeiro dígito da conta: 1 a 4 patrimoniais, 5 e 6 orçamentárias, 7 e 8 de controle. | classe (1 a 8) | — |
+| `codigo_conta_contabil` | `conta_contabil` | texto | Conta contábil do plano de contas padrão (PCASP), 9 dígitos, como texto. | — | — |
+| `codigo_poder_orgao` | `poder_orgao` | texto | Código do poder e órgão que escritura a conta, 5 dígitos (10111 é o mais comum). | — | — |
+| `codigo_ano_fonte_recursos` | `ano_fonte_recursos` | texto | Ano de origem da fonte de recursos: 1 ou 2; nulo onde não se aplica. | — | — |
+| `codigo_fonte_recursos` | `fonte_recursos` | texto | Código da fonte ou destinação de recursos (4 ou 8 dígitos); nulo onde não se aplica. | — | — |
+| `codigo_funcao` | `funcao` | texto | Código da função de governo, 2 dígitos; só nas classes 5 e 6. | — | — |
+| `codigo_subfuncao` | `subfuncao` | texto | Código da subfunção de governo, 3 dígitos; só nas classes 5 e 6. | — | — |
+| `ano` | `exercicio` | inteiro | Exercício de referência da matriz. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet. | ano | — |
+| `mes` | `mes_referencia` | inteiro | Mês de referência da matriz (1 a 12); o saldo inicial coletado é o de janeiro. | mês | — |
+| `codigo_educacao_saude` | `educacao_saude` | texto | Indicador de educação e saúde: 1 ou 2; nulo na maior parte das linhas. A API não traz a legenda. | — | — |
+| `data_hora_referencia` | `data_referencia` | data e hora | Último dia do mês de referência, às 00:00 UTC (por exemplo 2019-01-31T00:00:00Z). É um instante porque a fonte o grava com hora e Z; a data do mês está em ano e mes. | — | — |
+| `numero_entrada_msc` | `entrada_msc` | inteiro | Número de ordem da linha na matriz; a API não traz legenda. | ordem | — |
+| `codigo_natureza_despesa` | `natureza_despesa` | texto | Código da natureza da despesa, 8 dígitos; só nas classes 5 e 6. | — | — |
+| `ano_inscricao` | `ano_inscricao` | inteiro | Ano de inscrição (restos a pagar); nulo onde não se aplica. | ano | — |
+| `codigo_natureza_receita` | `natureza_receita` | texto | Código da natureza da receita, 8 dígitos; só em parte das classes 5 e 6. | — | — |
+| `valor` | `valor` | número | Valor da conta, em reais; o sinal vem de natureza_conta, mas há valores negativos (a fonte os entrega assim, sobretudo no saldo inicial). É float64 porque a fonte entrega double com ruído (por exemplo 9807075.55000001), que decimal(18,2) perderia. | R$ | — |
+| `natureza_conta` | `natureza_conta` | texto | Natureza do saldo: D (devedora) ou C (credora). | — | — |
+| `tipo_valor` | `tipo_valor` | texto | Tipo de valor da consulta: beginning_balance (saldo inicial). | — | — |
+| `codigo_complemento_fonte` | `complemento_fonte` | texto | Código do complemento da fonte de recursos (4 dígitos); nulo na maioria das linhas. | — | — |
+| `financeiro_permanente` | `financeiro_permanente` | texto | Indicador financeiro ou permanente, só nas classes 1 e 2: 1 (financeiro) ou 2 (permanente); nulo nas demais. | — | — |
+| `divida_consolidada` | `divida_consolidada` | texto | Marca de dívida consolidada, só nas classes 1 e 2: 1; nulo na maioria das linhas. | — | — |
 
 ## No lake
 
 - Dataset `siconfi/msc-saldo-inicial`, particionado por `ano`; um Parquet por (ente, ano).
-- As chaves `financeiro_permanente` e `divida_consolidada` seguem a regra do `msc-movimento`.
-- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto. Os campos numéricos da fonte (`valor`, `populacao`, `exercicio`, `periodo`) mantêm o tipo; os códigos e rótulos ficam como texto, inclusive os inteiros (`cod_ibge`, `cnpj`); a coluna só de nulos vira texto nulo. Nenhuma chave da fonte é descartada nem renomeada.
+- As chaves `financeiro_permanente` e `divida_consolidada` seguem a regra do `msc-movimento` (opcionais no contrato, nulas quando o bruto não as traz).
+- `ano` é a partição (o `exercicio` da fonte, igual a ela em todas as linhas); `mes` (o `mes_referencia` da fonte) fica dentro do arquivo.
+- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto e pela versão do contrato.
+- O Parquet é tipado: nomes e tipos vêm do contrato de colunas do fetcher (`contratos/<dataset_id>.columns.toml`), que também guarda a chave de cada coluna na fonte. Os códigos ficam como texto, mesmo quando a API os manda como número (`codigo_ente_ibge`, `cnpj`, as contas). Uma chave nova na fonte faz a conversão do arquivo falhar até o contrato declará-la; um valor fora do tipo declarado também (só uma fração mínima, 0,1%, vira nulo, e a contagem fica no rodapé do Parquet, `quantilica.cast_nulls`).
 
 ## Cuidados de uso
 
 - **É só o saldo de janeiro.** Os saldos dos demais meses saem da soma acumulada do movimento (`msc-movimento`); a visão derivada não faz parte desta versão.
-- **`valor` não tem sinal**: use `natureza_conta`.
+- **`valor` quase não tem sinal**: use `natureza_conta`. Em 222.458 linhas de 4 estados (2019 a 2026) há 49 valores negativos, que a fonte entrega assim (o saldo de uma conta pode vir com sinal trocado). É `float64` porque a fonte entrega double com ruído (por exemplo `9807075.55000001`).
+- **`data_hora_referencia` é um instante em UTC** (último dia do mês às 00:00Z), não uma data de calendário.
 - **Pode diferir do saldo final de dezembro anterior** pelos lançamentos de encerramento (não verificado em dados reais nesta versão).
 - Conferido em 2026-12-09 com o fetcher 0.1.0: contagem de linhas do lake igual à do bruto (51.388).
 
@@ -114,9 +116,9 @@ saldo = pl.scan_parquet(
     "lake/siconfi/msc-saldo-inicial/**/*.parquet", hive_partitioning=True
 )
 # Saldo inicial de 2025 das contas do ativo (classe 1), por ente
-saldo.filter(pl.col("classe_conta") == 1).group_by("cod_ibge", "natureza_conta").agg(
-    pl.col("valor").sum()
-).collect()
+saldo.filter(pl.col("classe_conta") == 1).group_by(
+    "codigo_ente_ibge", "natureza_conta"
+).agg(pl.col("valor").sum()).collect()
 ```
 
 ## Referências

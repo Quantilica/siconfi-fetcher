@@ -1,123 +1,115 @@
 {
   "fonte": "siconfi",
   "dataset": "rgf",
-  "gerado_em": "2026-12-09T22:38:02+00:00",
+  "gerado_em": "2026-12-17T15:17:07+00:00",
   "particoes": [
     "ano",
     "periodo"
   ],
   "colunas": [
     {
-      "nome": "exercicio",
-      "tipos": [
-        "int64"
-      ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
-    },
-    {
       "nome": "periodicidade",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "instituicao",
+      "nome": "nome_instituicao",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "cod_ibge",
+      "nome": "codigo_ente_ibge",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "uf",
+      "nome": "sigla_uf",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "co_poder",
+      "nome": "poder",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
       "nome": "populacao",
       "tipos": [
-        "int64"
+        "int32"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
       "nome": "anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
       "nome": "esfera",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "rotulo",
+      "nome": "rotulo_anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "coluna",
+      "nome": "coluna_anexo",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "cod_conta",
+      "nome": "codigo_conta",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
-      "nome": "conta",
+      "nome": "nome_conta",
       "tipos": [
-        "large_string"
+        "string"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     },
     {
       "nome": "valor",
       "tipos": [
         "double"
       ],
-      "periodo_inicio": "2025",
-      "periodo_fim": "2025"
+      "periodo_inicio": "2024",
+      "periodo_fim": "2024"
     }
   ],
   "arquivos": 1

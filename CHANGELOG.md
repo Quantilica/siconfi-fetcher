@@ -7,6 +7,17 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+### Adicionado
+- **Contrato de colunas por dataset** (`src/siconfi_fetcher/contratos/<dataset_id>.columns.toml`, empacotado com o fetcher e lido por `siconfi_fetcher.lake.contrato()`): nomes descritivos, chave na fonte, tipo, formato, descrição e unidade de cada coluna dos sete datasets. A tabela Variáveis das páginas em `docs/datasets/` passa a derivar dele.
+
+### Alterado
+- **BREAKING (para quem lê o lake): o Parquet passa a ser tipado e os nomes das colunas mudam** (`contract_version` 2, `quantilica.schema_version` 2). Exemplos: `cod_ibge` → `codigo_ente_ibge` (texto), `exercicio` → `ano` (`int32`; nos datasets particionados a coluna sai do arquivo e vem da partição), `instituicao` → `nome_instituicao`, `conta` → `nome_conta`, `cod_conta` → `codigo_conta`, `rotulo` → `rotulo_anexo`, `coluna` → `coluna_anexo`, `co_poder` → `poder`, `uf` → `sigla_uf`, `regiao` → `sigla_regiao`, `capital` → `e_capital` (lógico), `data_status` → `data_hora_status` e `data_referencia` → `data_hora_referencia` (instantes em UTC), `mes_referencia` → `mes`, `entrada_msc` → `numero_entrada_msc`, `conta_contabil` → `codigo_conta_contabil`, `poder_orgao` → `codigo_poder_orgao` e `funcao`, `subfuncao`, `fonte_recursos`, `natureza_despesa` e `natureza_receita` ganham o prefixo `codigo_`. Os inteiros viram `int32`, `valor` vira `decimal(18,2)` na DCA e `float64` no RREO, no RGF e na MSC, e `ano_inscricao` vira inteiro. Um lake gerado por versões anteriores precisa ser reconstruído (`convert --force` não basta: misturaria colunas antigas e novas).
+- Uma chave do JSON que o contrato não declara faz a conversão do arquivo falhar, com o nome da coluna na mensagem; antes ela entrava como coluna de texto. As colunas da MSC que só alguns endpoints trazem passam a ser opcionais no contrato (nulas quando faltam), no lugar da lista `COLUNAS_DECLARADAS`.
+- A mensagem de erro de conversão de um arquivo passa a ter todas as linhas do erro do motor (antes, só a primeira), para que a coluna que falhou apareça.
+
+### Removido
+- `INT_COLUMNS`, `FLOAT_COLUMNS`, `MSC_COLUNAS`, `COLUNAS_DECLARADAS` e o parâmetro `dataset` de `quadro()` de `siconfi_fetcher.lake`: o contrato substitui as listas.
+
 ## [0.1.3] - 2026-12-14
 
 ### Corrigido

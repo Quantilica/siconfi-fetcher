@@ -71,6 +71,17 @@ quantilica siconfi sync -o /data/siconfi
 quantilica siconfi convert -i /data/siconfi -o /data/lake
 ```
 
+### Parquet tipado e contrato de colunas
+
+O Parquet do lake é **tipado** e tem nomes descritivos em português (`cod_ibge` → `codigo_ente_ibge`, `exercicio` → `ano`, `conta` → `nome_conta`, `co_poder` → `poder`, `capital` → `e_capital`). Os inteiros da fonte viram `int32`, os instantes (`data_status`, `data_referencia`) viram `timestamp` em UTC, `capital` vira lógico e os códigos (ente, `cnpj`, conta contábil, fonte de recursos) continuam texto, mesmo quando a API os manda como número. `valor` é `decimal(18,2)` na DCA e `float64` no RREO e no RGF (o mesmo campo traz reais e percentuais) e na MSC (a fonte entrega `double` com ruído, como `9807075.55000001`). Nos datasets particionados, `ano`, `periodo` e `mes` não ficam dentro do Parquet: o leitor os obtém do nome do diretório.
+
+Cada dataset tem um **contrato de colunas**, um arquivo `contratos/<dataset_id>.columns.toml` empacotado com o fetcher. Ele é a fonte única de nomes e tipos: diz o nome da coluna no lake, a chave na fonte, o tipo, o formato do instante, a descrição e a unidade que alimentam a documentação. O conversor o lê por `siconfi_fetcher.lake.contrato(dataset_id)` e o aplica na escrita; o rodapé do Parquet registra `quantilica.schema_version`, `quantilica.contract.version` e a contagem de valores que viraram nulo por falha de conversão (`quantilica.cast_nulls`).
+
+- Uma chave do JSON que o contrato não declara **faz a conversão do arquivo falhar**, com o nome da coluna na mensagem: declare-a no contrato (e suba `contract_version`) antes de reconverter.
+- As colunas que a API só manda em parte dos endpoints da MSC (função, natureza, fonte de recursos, indicadores patrimoniais) são opcionais no contrato e ficam nulas quando o bruto não as traz.
+- Um valor que não converte derruba o arquivo quando passa de 0,1% das linhas; abaixo disso vira nulo e é contado no rodapé.
+- Mudar o contrato (versão ou conteúdo) faz o próximo `convert` reconverter os arquivos, sem `--force`.
+
 ### Carga histórica da MSC
 
 A MSC pede ~872 consultas por ente (de 2019 até hoje), ~4,9 milhões para os 5.598 entes: ao limite de uma por segundo, cerca de 57 dias. Por isso ela tem comando próprio, que roda em fatias e retoma de onde parou:

@@ -12,11 +12,11 @@ dataset:
   unidade: "um valor de (anexo, conta, coluna) de um ente num exercício"
   granularidade: {espacial: "ente (recorte de 54 entes na fase 1)", temporal: "exercício"}
   formato_bruto: "JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes"
-  lake: {estado: convertido, particoes: [ano], chave: [cod_ibge, anexo, rotulo, coluna, cod_conta, conta], colunas: 11}
-  unidades_de_medida: {valor: "R$", exercicio: "ano", populacao: "habitantes"}
+  lake: {estado: convertido, particoes: [ano], chave: [codigo_ente_ibge, anexo, rotulo_anexo, coluna_anexo, codigo_conta, nome_conta], colunas: 10}
+  unidades_de_medida: {valor: "R$", populacao: "habitantes"}
   dados_pessoais: nenhum
   eras: []
-  revisado_em: 2026-12-09
+  revisado_em: 2026-12-17
   versao_fetcher: 0.1.0
 ---
 
@@ -43,12 +43,12 @@ A DCA reúne os balanços do ente no fim do exercício: ativo e passivo (Anexo I
 | Formato bruto | JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes |
 | Estado no lake | convertido |
 | Partições | `ano` |
-| Chave | `cod_ibge`, `anexo`, `rotulo`, `coluna`, `cod_conta`, `conta` |
-| Colunas | 11 |
-| Unidades de medida | `valor`: R$; `exercicio`: ano; `populacao`: habitantes |
+| Chave | `codigo_ente_ibge`, `anexo`, `rotulo_anexo`, `coluna_anexo`, `codigo_conta`, `nome_conta` |
+| Colunas | 10 |
+| Unidades de medida | `valor`: R$; `populacao`: habitantes |
 | Dados pessoais | nenhum |
 | Eras | nenhuma |
-| Revisado em | 2026-12-09 |
+| Revisado em | 2026-12-17 |
 | Versão do fetcher | 0.1.0 |
 
 ## Origem e coleta
@@ -61,7 +61,7 @@ A DCA reúne os balanços do ente no fim do exercício: ativo e passivo (Anexo I
 ## Conteúdo
 
 - Exercício 2024 coletado em 2026-12-09: 137.602 linhas de 53 entes (27 estados e DF, 26 capitais) em 7 anexos: `DCA-Anexo I-AB` (11.194), `I-C` (13.744), `I-D` (19.964), `I-E` (24.942), `I-F` (21.748), `I-G` (31.510) e `I-HI` (14.500).
-- `rotulo` vale `Padrão` ou `Total Geral da Despesa por Função` (anexos I-E e I-G).
+- `rotulo_anexo` vale `Padrão` ou `Total Geral da Despesa por Função` (anexos I-E e I-G).
 - A API devolve de 2013 em diante; a consulta de 2012 volta vazia.
 - Há valores negativos (1.032 linhas) e zeros (20).
 
@@ -69,28 +69,29 @@ A DCA reúne os balanços do ente no fim do exercício: ativo e passivo (Anexo I
 
 | Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
 |---|---|---|---|---|---|
-| `exercicio` | `exercicio` | inteiro | Exercício (ano) de referência | AAAA | todo |
-| `instituicao` | `instituicao` | texto | Nome da instituição que entregou (governo, prefeitura, assembleia, câmara, tribunal...) | texto | todo |
-| `cod_ibge` | `cod_ibge` | texto | Código IBGE do ente | 1 (União), 2 dígitos (estado ou DF) ou 7 dígitos (município) | todo |
-| `uf` | `uf` | texto | Sigla da UF do ente | AC...TO | todo |
-| `anexo` | `anexo` | texto | Anexo da DCA | `DCA-Anexo I-AB`, `I-C`, `I-D`, `I-E`, `I-F`, `I-G`, `I-HI` | todo |
-| `rotulo` | `rotulo` | texto | Rótulo do bloco do anexo | `Padrão`, `Total Geral da Despesa por Função` | todo |
-| `coluna` | `coluna` | texto | Coluna do anexo (data de saldo ou tipo de valor) | `31/12/2024`, `Despesas Empenhadas`, `Despesas Liquidadas`, `Despesas Pagas`... | todo |
-| `cod_conta` | `cod_conta` | texto | Código da conta na DCA | texto; `P1.0.0.0.0.00.00` (padronizado), `DI3.1.91.00.00.00` (despesa) | todo |
-| `conta` | `conta` | texto | Nome da conta, com o código à frente | texto | todo |
-| `valor` | `valor` | decimal | Valor da conta na coluna | R$ | todo |
-| `populacao` | `populacao` | inteiro | População do ente usada pelo Tesouro no exercício | habitantes | todo |
-| `ano` | nome do arquivo bruto | inteiro | Ano do nome do arquivo bruto (igual a `exercicio`); é a partição | AAAA | todo |
+| `ano` | `exercicio` | inteiro | Exercício (ano) de referência da entrega. É o mesmo valor da partição ano (o arquivo é por ano), por isso não é gravado dentro do Parquet. | ano | — |
+| `nome_instituicao` | `instituicao` | texto | Nome da instituição que entregou o demonstrativo (governo, prefeitura, assembleia, câmara, tribunal e outras). | — | — |
+| `codigo_ente_ibge` | `cod_ibge` | texto | Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário. | — | — |
+| `sigla_uf` | `uf` | texto | Sigla da UF do ente. | — | — |
+| `anexo` | `anexo` | texto | Anexo da DCA: DCA-Anexo I-AB, I-C, I-D, I-E, I-F, I-G ou I-HI (a fonte já trocou o rótulo do mesmo anexo entre anos, com e sem o prefixo DCA). | — | — |
+| `rotulo_anexo` | `rotulo` | texto | Rótulo do bloco do anexo (Padrão ou o título de um bloco específico). | — | — |
+| `coluna_anexo` | `coluna` | texto | Coluna do anexo: uma data de saldo (por exemplo 31/12/2024) ou um tipo de valor (por exemplo Despesas Empenhadas). Mistura os dois, por isso fica como texto. | — | — |
+| `codigo_conta` | `cod_conta` | texto | Código da conta na DCA, como a fonte publica (por exemplo P1.0.0.0.0.00.00 nas contas padronizadas e DI3.1.91.00.00.00 na despesa). | — | — |
+| `nome_conta` | `conta` | texto | Nome da conta, com o código à frente. | — | — |
+| `valor` | `valor` | decimal | Valor da conta na coluna do anexo, em reais, com duas casas decimais. Pode ser negativo. | R$ | — |
+| `populacao` | `populacao` | inteiro | População do ente usada pelo Tesouro no exercício. | habitantes | — |
 
 ## No lake
 
 - Dataset `siconfi/dca`, particionado por `ano`; um Parquet por bruto vigente (por ano e recorte de entes).
-- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto. Os campos numéricos da fonte (`valor`, `populacao`, `exercicio`, `periodo`) mantêm o tipo; os códigos e rótulos ficam como texto, inclusive os inteiros (`cod_ibge`, `cnpj`); a coluna só de nulos vira texto nulo. Nenhuma chave da fonte é descartada nem renomeada.
+- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto e pela versão do contrato.
+- O Parquet é tipado: nomes e tipos vêm do contrato de colunas do fetcher (`contratos/<dataset_id>.columns.toml`), que também guarda a chave de cada coluna na fonte. Os códigos ficam como texto, mesmo quando a API os manda como número (`codigo_ente_ibge`, `cnpj`, as contas). Uma chave nova na fonte faz a conversão do arquivo falhar até o contrato declará-la; um valor fora do tipo declarado também (só uma fração mínima, 0,1%, vira nulo, e a contagem fica no rodapé do Parquet, `quantilica.cast_nulls`).
 
 ## Cuidados de uso
 
 - **O rótulo do anexo muda entre anos**: a fonte usa `Anexo I-AB` e `DCA-Anexo I-AB` para o mesmo anexo. Normalize antes de comparar anos.
-- **`coluna` mistura datas e tipos de valor** (`31/12/2024` num anexo, `Despesas Pagas` em outro); só some `valor` dentro do mesmo `anexo` e `coluna`.
+- **`coluna_anexo` mistura datas e tipos de valor** (`31/12/2024` num anexo, `Despesas Pagas` em outro), por isso é texto; só some `valor` dentro do mesmo `anexo` e `coluna_anexo`.
+- **`valor` é `decimal(18,2)`**: soma exata em reais. Se a fonte entregar um valor com mais de duas casas, ele vira nulo (e entra em `quantilica.cast_nulls`) quando raro e derruba a conversão do arquivo quando passa de 0,1% das linhas; na DCA de 2016 e de 2024 inteiras (370 mil linhas) nenhum falhou.
 - **As contas são hierárquicas** (`P1.0.0.0.0.00.00` é o Ativo e as demais detalham-no; `TotalDespesas` e `DI3.1.91.00.00.00`, a despesa por elemento): escolha um nível antes de somar, ou as linhas se contam mais de uma vez.
 - **Município sem DCA devolve vazio**, não erro; Brasília não tem linha (o DF é um ente só).
 - Conferido em 2026-12-09 com o fetcher 0.1.0 (lake = bruto: 137.602 linhas).
@@ -104,10 +105,10 @@ dca = pl.scan_parquet("lake/siconfi/dca/**/*.parquet", hive_partitioning=True)
 # Despesas empenhadas dos estados e do DF em 2024 (anexo I-D, conta de total; os códigos de 2 dígitos)
 dca.filter(
     (pl.col("anexo") == "DCA-Anexo I-D")
-    & (pl.col("coluna") == "Despesas Empenhadas")
-    & (pl.col("cod_conta") == "TotalDespesas")
-    & (pl.col("cod_ibge").str.len_chars() == 2)
-).group_by("cod_ibge").agg(pl.col("valor").sum()).collect()
+    & (pl.col("coluna_anexo") == "Despesas Empenhadas")
+    & (pl.col("codigo_conta") == "TotalDespesas")
+    & (pl.col("codigo_ente_ibge").str.len_chars() == 2)
+).group_by("codigo_ente_ibge").agg(pl.col("valor").sum()).collect()
 ```
 
 ## Referências

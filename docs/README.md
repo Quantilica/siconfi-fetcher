@@ -18,7 +18,7 @@ O SICONFI (Sistema de Informações Contábeis e Fiscais do Setor Público Brasi
 - **Limites:** uma requisição por segundo e 5.000 itens por página (`hasMore` e `offset`). A latência vai de 2 a 105 s por chamada, e conexões caem e 502 aparecem em poucas dezenas de chamadas.
 - **Consulta sem dado devolve 200 com `items` vazio**, sem erro, e o mesmo acontece quando falta um parâmetro obrigatório ou quando ele está fora do que o endpoint aceita (classe de conta de outro endpoint, por exemplo). Só uma resposta sem a lista `items` é erro.
 - **Espaço no valor do parâmetro** sai como `%20`; o fetcher monta a consulta assim.
-- **Código do ente:** `cod_ibge` com 1 dígito é a União (`1`), com 2 dígitos é estado ou Distrito Federal e com 7 dígitos é município. O estado de São Paulo e os demais aparecem com `uf = 'BR'` em `entes`, mas com a sigla (`SP`) nos relatórios; em `entes`, `capital` vem com espaços (`'1  '`).
+- **Código do ente:** `cod_ibge` com 1 dígito é a União (`1`), com 2 dígitos é estado ou Distrito Federal e com 7 dígitos é município. O estado de São Paulo e os demais aparecem com `uf = 'BR'` em `entes`, mas com a sigla (`SP`) nos relatórios; em `entes`, `capital` vem com espaços (`'1  '`). No lake essas colunas viram `codigo_ente_ibge` (texto), `sigla_uf` e `e_capital` (lógico).
 - **Rótulos que mudam:** o nome do anexo muda entre anos (`Anexo I-AB` e `DCA-Anexo I-AB`).
 
 ## O que o pacote baixa
@@ -30,7 +30,7 @@ O SICONFI (Sistema de Informações Contábeis e Fiscais do Setor Público Brasi
 ## Relação com outras fontes
 
 - O RREO e o RGF derivam da MSC.
-- O código de 7 dígitos de `cod_ibge` é o do IBGE; a ligação com a dimensão territorial fica por `ibge-referencia/municipios`.
+- O código de 7 dígitos de `codigo_ente_ibge` (`cod_ibge` na API) é o do IBGE; a ligação com a dimensão territorial fica por `ibge-referencia/municipios`.
 - O `tesouro-direto` e o `rtn` são do Tesouro Nacional, mas tratam da dívida federal e do resultado do Tesouro, não destes dados.
 
 ## Quebras que valem para o conjunto

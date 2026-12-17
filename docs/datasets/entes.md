@@ -12,11 +12,11 @@ dataset:
   unidade: "um ente da Federação"
   granularidade: {espacial: "ente (União, estado, DF, município)", temporal: "exercício do retrato"}
   formato_bruto: "JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes"
-  lake: {estado: convertido, particoes: [], chave: [cod_ibge], colunas: 9}
-  unidades_de_medida: {exercicio: "ano", populacao: "habitantes"}
+  lake: {estado: convertido, particoes: [], chave: [codigo_ente_ibge], colunas: 9}
+  unidades_de_medida: {ano: "ano", populacao: "habitantes"}
   dados_pessoais: nenhum
   eras: []
-  revisado_em: 2026-12-09
+  revisado_em: 2026-12-17
   versao_fetcher: 0.1.0
 ---
 
@@ -43,12 +43,12 @@ Cadastro dos 5.598 entes que entregam contas ao Tesouro no SICONFI: a União, os
 | Formato bruto | JSONL gzip (`.jsonl.gz`): uma linha por item da API, exatamente como veio (campos e valores sem alteração), ordenadas pelo texto da linha; o gzip não leva data, então o mesmo dado dá os mesmos bytes |
 | Estado no lake | convertido |
 | Partições | — |
-| Chave | `cod_ibge` |
+| Chave | `codigo_ente_ibge` |
 | Colunas | 9 |
-| Unidades de medida | `exercicio`: ano; `populacao`: habitantes |
+| Unidades de medida | `ano`: ano; `populacao`: habitantes |
 | Dados pessoais | nenhum |
 | Eras | nenhuma |
-| Revisado em | 2026-12-09 |
+| Revisado em | 2026-12-17 |
 | Versão do fetcher | 0.1.0 |
 
 ## Origem e coleta
@@ -60,7 +60,7 @@ Cadastro dos 5.598 entes que entregam contas ao Tesouro no SICONFI: a União, os
 
 ## Conteúdo
 
-- 5.598 entes em 2026-12-09: 5.570 municípios (`M`), 26 estados (`E`), o Distrito Federal (`D`) e a União (`U`); 27 capitais (`capital = '1  '`, Brasília inclusa).
+- 5.598 entes em 2026-12-09: 5.570 municípios (`M`), 26 estados (`E`), o Distrito Federal (`D`) e a União (`U`); 27 capitais (`e_capital` verdadeiro, Brasília inclusa).
 - Um só exercício (`2026`): o retrato traz a população do ano corrente, não uma série.
 - População de 856 a 46.024.937 habitantes; todos os CNPJ têm 14 dígitos.
 - Cobertura: o retrato vigente. As versões anteriores ficam no bruto.
@@ -69,25 +69,27 @@ Cadastro dos 5.598 entes que entregam contas ao Tesouro no SICONFI: a União, os
 
 | Coluna no lake | Na fonte | Tipo | Descrição | Unidade / códigos | Período |
 |---|---|---|---|---|---|
-| `cod_ibge` | `cod_ibge` | texto | Código IBGE do ente | `1` (União), 2 dígitos (estado e DF: `35`, `53`) ou 7 dígitos (município) | todo |
-| `ente` | `ente` | texto | Nome do ente | texto | todo |
-| `capital` | `capital` | texto | Marca de capital; vem com espaços à direita | `'1  '` capital (27), `'0  '` não | todo |
-| `regiao` | `regiao` | texto | Região do ente | `NO`, `NE`, `SE`, `SU`, `CO`; `BR` para a União | todo |
-| `uf` | `uf` | texto | Sigla da UF; nos estados e no DF a API manda `BR`, e na União vem nulo | AC...TO, `BR`, nulo | todo |
-| `esfera` | `esfera` | texto | Esfera de governo | `U` União, `E` estado, `D` Distrito Federal, `M` município | todo |
-| `exercicio` | `exercicio` | inteiro | Exercício da população | AAAA (`2026`) | todo |
-| `populacao` | `populacao` | inteiro | População do ente no exercício; a da União não é a do país (8.569.324 em 2026-12-09) | habitantes | todo |
-| `cnpj` | `cnpj` | texto | CNPJ do ente | 14 dígitos | todo |
+| `codigo_ente_ibge` | `cod_ibge` | texto | Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário. | — | — |
+| `nome_ente` | `ente` | texto | Nome do ente (município, estado, Distrito Federal ou União), como a fonte publica. | — | — |
+| `e_capital` | `capital` | lógico | Verdadeiro quando o ente é capital de estado (1 na fonte, que o grava com espaços à direita, como 1 seguido de dois espaços) e falso caso contrário (0). Brasília conta como capital. | — | — |
+| `sigla_regiao` | `regiao` | texto | Sigla da região do ente: NO, NE, SE, SU ou CO; BR para a União. | — | — |
+| `sigla_uf` | `uf` | texto | Sigla da UF do ente. Nos estados e no Distrito Federal a API manda BR (o ente é a própria UF, e o código de 2 dígitos o identifica); na União vem nulo. | — | — |
+| `esfera` | `esfera` | texto | Esfera de governo do ente: U (União), E (estado), D (Distrito Federal) ou M (município). | — | — |
+| `ano` | `exercicio` | inteiro | Exercício da população do retrato: o ano corrente, não uma série. | ano | — |
+| `populacao` | `populacao` | inteiro | População do ente no exercício; a da União não é a do país. | habitantes | — |
+| `cnpj` | `cnpj` | texto | CNPJ do ente, 14 dígitos, sem máscara. | — | — |
 
 ## No lake
 
 - Dataset `siconfi/entes`, sem partição: é um retrato sobrescrito inteiro e sem data no dado, então fica sem `ano=` e o lake guarda só o retrato vigente; as versões anteriores continuam no bruto como acervo.
-- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto. Os campos numéricos da fonte (`valor`, `populacao`, `exercicio`, `periodo`) mantêm o tipo; os códigos e rótulos ficam como texto, inclusive os inteiros (`cod_ibge`, `cnpj`); a coluna só de nulos vira texto nulo. Nenhuma chave da fonte é descartada nem renomeada.
+- O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto e pela versão do contrato.
+- O Parquet é tipado: nomes e tipos vêm do contrato de colunas do fetcher (`contratos/<dataset_id>.columns.toml`), que também guarda a chave de cada coluna na fonte. Os códigos ficam como texto, mesmo quando a API os manda como número (`codigo_ente_ibge`, `cnpj`, as contas). Uma chave nova na fonte faz a conversão do arquivo falhar até o contrato declará-la; um valor fora do tipo declarado também (só uma fração mínima, 0,1%, vira nulo, e a contagem fica no rodapé do Parquet, `quantilica.cast_nulls`).
 
 ## Cuidados de uso
 
-- **`uf` não identifica o estado nos estados e no DF.** A API manda `BR` para os 27; ligue pelo `cod_ibge` (os 2 primeiros dígitos do código de 7 dígitos de um município são os do estado). Os relatórios (`dca`, `rreo`, `rgf`) trazem a sigla (`SP`). Conferido em 2026-12-09 com o fetcher 0.1.0.
-- **`capital` tem espaços** (`'1  '`): compare depois de aparar.
+- **`sigla_uf` não identifica o estado nos estados e no DF.** A API manda `BR` para os 27; ligue pelo `codigo_ente_ibge` (os 2 primeiros dígitos do código de 7 dígitos de um município são os do estado). Os relatórios (`dca`, `rreo`, `rgf`) trazem a sigla (`SP`). Conferido em 2026-12-09 com o fetcher 0.1.0.
+- **`e_capital` é lógico.** A fonte grava `'1  '` e `'0  '`, com espaços à direita; o lake já converte (verdadeiro para capital).
+- **`codigo_ente_ibge` é texto de largura variável** (1, 2 ou 7 dígitos), não o `codigo_uf` nem o `codigo_municipio_ibge` do glossário; some e compare como texto.
 - **`populacao` da União** (8.569.324) não é a população do Brasil; use a do IBGE para o país.
 - **A lista é a do exercício corrente**: o retrato não traz a história da população nem dos entes.
 
