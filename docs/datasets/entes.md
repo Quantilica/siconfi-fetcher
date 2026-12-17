@@ -71,7 +71,7 @@ Cadastro dos 5.598 entes que entregam contas ao Tesouro no SICONFI: a União, os
 |---|---|---|---|---|---|
 | `codigo_ente_ibge` | `cod_ibge` | texto | Código IBGE do ente, como texto: 1 (União), 2 dígitos (estado ou Distrito Federal) ou 7 dígitos (município). A largura varia com a esfera; por isso a coluna não é o codigo_uf nem o codigo_municipio_ibge do glossário. | — | — |
 | `nome_ente` | `ente` | texto | Nome do ente (município, estado, Distrito Federal ou União), como a fonte publica. | — | — |
-| `e_capital` | `capital` | lógico | Verdadeiro quando o ente é capital de estado (1 na fonte, que o grava com espaços à direita, como 1 seguido de dois espaços) e falso caso contrário (0). Brasília conta como capital. | — | — |
+| `e_capital` | `capital` | lógico | Verdadeiro quando o ente é capital de estado (1 na fonte) e falso caso contrário (0); a fonte grava o indicador com espaços à direita. Brasília conta como capital. | — | — |
 | `sigla_regiao` | `regiao` | texto | Sigla da região do ente: NO, NE, SE, SU ou CO; BR para a União. | — | — |
 | `sigla_uf` | `uf` | texto | Sigla da UF do ente. Nos estados e no Distrito Federal a API manda BR (o ente é a própria UF, e o código de 2 dígitos o identifica); na União vem nulo. | — | — |
 | `esfera` | `esfera` | texto | Esfera de governo do ente: U (União), E (estado), D (Distrito Federal) ou M (município). | — | — |

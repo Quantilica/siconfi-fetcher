@@ -27,7 +27,7 @@ tipo = "bool"
 verdadeiro = ["1"]
 falso = ["0"]
 obrigatoria = true
-descricao = "Verdadeiro quando o ente é capital de estado (1 na fonte, que o grava com espaços à direita, como 1 seguido de dois espaços) e falso caso contrário (0). Brasília conta como capital."
+descricao = "Verdadeiro quando o ente é capital de estado (1 na fonte) e falso caso contrário (0); a fonte grava o indicador com espaços à direita. Brasília conta como capital."
 
 [[coluna]]
 nome = "sigla_regiao"
