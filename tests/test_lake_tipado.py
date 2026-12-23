@@ -76,6 +76,12 @@ PARTICOES = {
     "msc-movimento": {"ano", "mes"},
     "msc-saldo-inicial": {"ano"},
 }
+# Colunas do contrato que a API da MSC não manda: não são gravadas no Parquet (analytics
+# 0.24.0) e ficam em ``quantilica.missing_columns``.
+AUSENTES_DA_FONTE = {
+    "msc-movimento": {"financeiro_permanente", "divida_consolidada"},
+    "msc-saldo-inicial": {"financeiro_permanente", "divida_consolidada"},
+}
 ESQUEMAS: dict[str, dict[str, str]] = {
     "entes": {
         "codigo_ente_ibge": "string",
@@ -270,16 +276,23 @@ def test_contrato_sobrevive_a_ida_e_volta_pelo_toml(dataset: str) -> None:
 def test_nomes_e_tipos_do_contrato(lake: Path, dataset: str) -> None:
     arquivos = _parquets(lake, dataset)
     assert arquivos
+    ausentes = AUSENTES_DA_FONTE.get(dataset, set())
     esperado = {
-        k: v for k, v in ESQUEMAS[dataset].items() if k not in PARTICOES[dataset]
+        k: v
+        for k, v in ESQUEMAS[dataset].items()
+        if k not in PARTICOES[dataset] and k not in ausentes
     }
     for arquivo in arquivos:
         esquema = pq.read_schema(arquivo)
         assert {f.name: str(f.type) for f in esquema} == esperado
-        # ordem das colunas = ordem do contrato (sem as partições)
+        # ordem das colunas = ordem do contrato (sem as partições e as omitidas)
         assert esquema.names == [
-            f.name for f in contrato(dataset).fields if f.name not in PARTICOES[dataset]
+            f.name
+            for f in contrato(dataset).fields
+            if f.name not in PARTICOES[dataset] and f.name not in ausentes
         ]
+        faltam = json.loads(esquema.metadata.get(b"quantilica.missing_columns", b"[]"))
+        assert set(faltam) == ausentes
         for f in esquema:
             assert not pa.types.is_large_string(f.type), f.name
             assert not pa.types.is_null(f.type), f.name
@@ -373,8 +386,9 @@ def test_msc_tipos_e_data_de_referencia(lake: Path) -> None:
     assert r["codigo_conta_contabil"] in {"511100000", "611100000"}
     assert r["codigo_ente_ibge"] == "35"
     assert r["classe_conta"] in {5, 6}
-    # colunas que a API não mandou ficam nulas, com o tipo do contrato
-    assert r["financeiro_permanente"] is None
+    # colunas que a API não mandou não são gravadas (ficam em missing_columns)
+    assert "financeiro_permanente" not in r
+    assert "divida_consolidada" not in r
     assert r["codigo_funcao"] is None
 
 
@@ -574,7 +588,7 @@ def test_bruto_vazio_e_erro_e_nao_gera_parquet(tmp_path: Path) -> None:
 # --- MSC: colunas opcionais --------------------------------------------------------
 
 
-def test_msc_so_com_as_colunas_obrigatorias_tem_o_mesmo_esquema(tmp_path: Path) -> None:
+def test_msc_so_com_as_colunas_obrigatorias_omite_as_opcionais(tmp_path: Path) -> None:
     opcionais = {
         "ano_fonte_recursos",
         "fonte_recursos",
@@ -595,9 +609,26 @@ def test_msc_so_com_as_colunas_obrigatorias_tem_o_mesmo_esquema(tmp_path: Path) 
 
     assert resultado.errors == []
     [arquivo] = _parquets(lago, "msc-saldo-inicial")
-    esquema = {f.name: str(f.type) for f in pq.read_schema(arquivo)}
-    assert esquema == {k: v for k, v in MSC_ESQUEMA.items() if k != "ano"}
-    assert pq.read_table(arquivo).column("ano_inscricao").null_count == len(rows)
+    schema = pq.read_schema(arquivo)
+    esquema = {f.name: str(f.type) for f in schema}
+    # as nove opcionais e as duas que a API nunca manda não são gravadas
+    omitidas = {
+        "codigo_ano_fonte_recursos",
+        "codigo_fonte_recursos",
+        "codigo_funcao",
+        "codigo_subfuncao",
+        "codigo_educacao_saude",
+        "codigo_natureza_despesa",
+        "ano_inscricao",
+        "codigo_natureza_receita",
+        "codigo_complemento_fonte",
+    } | AUSENTES_DA_FONTE["msc-saldo-inicial"]
+    assert esquema == {
+        k: v for k, v in MSC_ESQUEMA.items() if k != "ano" and k not in omitidas
+    }
+    faltam = json.loads(schema.metadata[b"quantilica.missing_columns"])
+    assert set(faltam) == omitidas
+    assert pq.read_table(arquivo).num_rows == len(rows)
 
 
 # --- retomada ----------------------------------------------------------------------

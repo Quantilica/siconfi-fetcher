@@ -94,7 +94,7 @@ O saldo inicial de janeiro de cada ano (`beginning_balance`) da MSC. É o ponto 
 ## No lake
 
 - Dataset `siconfi/msc-saldo-inicial`, particionado por `ano`; um Parquet por (ente, ano).
-- As chaves `financeiro_permanente` e `divida_consolidada` seguem a regra do `msc-movimento` (opcionais no contrato, nulas quando o bruto não as traz).
+- As chaves `financeiro_permanente` e `divida_consolidada` seguem a regra do `msc-movimento` (opcionais no contrato, não gravadas quando o bruto não as traz e listadas em `quantilica.missing_columns`).
 - `ano` é a partição (o `exercicio` da fonte, igual a ela em todas as linhas); `mes` (o `mes_referencia` da fonte) fica dentro do arquivo.
 - O conversor lê só a versão vigente de cada bruto (a de carimbo mais novo) e pula o que o lake já tem pelo sha256 do bruto e pela versão do contrato.
 - O Parquet é tipado: nomes e tipos vêm do contrato de colunas do fetcher (`contratos/<dataset_id>.columns.toml`), que também guarda a chave de cada coluna na fonte. Os códigos ficam como texto, mesmo quando a API os manda como número (`codigo_ente_ibge`, `cnpj`, as contas). Uma chave nova na fonte faz a conversão do arquivo falhar até o contrato declará-la; um valor fora do tipo declarado também (só uma fração mínima, 0,1%, vira nulo, e a contagem fica no rodapé do Parquet, `quantilica.cast_nulls`).
