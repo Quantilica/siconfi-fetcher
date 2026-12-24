@@ -22,6 +22,7 @@ from quantilica.core.sync import FreshnessPolicy
 
 from .backfill import (
     FonteIndisponivel,
+    Interrompido,
     Parada,
     ResultadoBackfill,
     executar_msc,
@@ -470,31 +471,37 @@ def backfill(
     )
     codigo = 0
     resultado = ResultadoBackfill()
-    try:
-        with parada.instalar():
-            resultado = executar_msc(
-                api,
-                saida,
-                entes,
-                parada=parada,
-                ano_inicio=ano_inicio,
-                ano_fim=ano_fim,
-                reiniciar=not resume,
-                producer=fetcher.name,
-                progresso=console.print,
-                workers=workers,
-                api_factory=fetcher.api_por_thread,
+    with parada.instalar(ignorar_no_fim=True):
+        try:
+            try:
+                resultado = executar_msc(
+                    api,
+                    saida,
+                    entes,
+                    parada=parada,
+                    ano_inicio=ano_inicio,
+                    ano_fim=ano_fim,
+                    reiniciar=not resume,
+                    producer=fetcher.name,
+                    progresso=console.print,
+                    workers=workers,
+                    api_factory=fetcher.api_por_thread,
+                )
+            except FonteIndisponivel as exc:
+                console.print(f"[red]Fonte indisponível:[/red] {exc}")
+                resultado = exc.resultado or resultado
+                codigo = 1
+            parada.silenciar()  # o resumo sai inteiro, mesmo com outro sinal
+        except Interrompido:  # o primeiro sinal caiu fora do trecho do executar_msc
+            resultado.motivo_da_parada = "sinal"
+        if resultado.motivo_da_parada == "sinal" and parada.sinal == signal.SIGINT:
+            codigo = 130
+        resumo = _resumo(resultado, saida)
+        console.print_json(json.dumps(resumo))
+        if resumo_json is not None:
+            resumo_json.write_text(
+                json.dumps(resumo, indent=1) + "\n", encoding="utf-8"
             )
-    except FonteIndisponivel as exc:
-        console.print(f"[red]Fonte indisponível:[/red] {exc}")
-        resultado = exc.resultado or resultado
-        codigo = 1
-    if resultado.motivo_da_parada == "sinal" and parada.sinal == signal.SIGINT:
-        codigo = 130
-    resumo = _resumo(resultado, saida)
-    console.print_json(json.dumps(resumo))
-    if resumo_json is not None:
-        resumo_json.write_text(json.dumps(resumo, indent=1) + "\n", encoding="utf-8")
     if codigo == 0 and not resultado.ok:
         codigo = 1
     if codigo:

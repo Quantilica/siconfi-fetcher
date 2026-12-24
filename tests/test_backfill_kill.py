@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from siconfi_fetcher.backfill import Jornal
+
 from .conftest import Api, mscs_esperadas, registrar_msc
 from .helpers import canonico, linhas_do_bruto
 
@@ -271,3 +273,75 @@ def test_max_minutos_limita_a_fatia_e_a_proxima_continua(
     fim = _terminar(servidor, saida)
     assert fim.returncode == 0, fim.stdout + fim.stderr
     _confere(servidor, saida)
+
+
+def _sinais_seguidos(
+    servidor: Api, tmp_path: Path, sinais: tuple[int, int], atraso: float
+) -> tuple[int, str]:
+    """Roda a carga, manda dois sinais em sequência e devolve (código, saída)."""
+    saida = tmp_path / "bruto"
+    _devagar(servidor)
+    proc = _iniciar(servidor, saida)
+    try:
+        fim = time.monotonic() + 60
+        while _msc(servidor) < 15 and proc.poll() is None:
+            assert time.monotonic() < fim, "a carga não andou"
+            time.sleep(0.01)
+        assert proc.poll() is None, "a carga acabou antes dos sinais"
+        proc.send_signal(sinais[0])
+        if atraso:
+            time.sleep(atraso)
+        proc.send_signal(sinais[1])
+        try:
+            texto, _ = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            texto, _ = proc.communicate()
+            raise AssertionError(f"a parada travou com {sinais}:\n{texto}") from None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    return proc.returncode, texto
+
+
+REPETICOES = int(os.environ.get("SICONFI_TESTE_PARADAS", "1"))
+ATRASOS = (0.0, 0.0, 0.001, 0.003, 0.01, 0.03)
+"""Intervalo entre os dois sinais: a janela do 2º cai em pontos diferentes da parada."""
+
+
+@pytest.mark.parametrize(
+    ("sinais", "codigo"),
+    [
+        ((signal.SIGTERM, signal.SIGTERM), 0),
+        ((signal.SIGINT, signal.SIGINT), 130),
+        ((signal.SIGTERM, signal.SIGINT), 0),
+    ],
+    ids=["term-term", "int-int", "term-int"],
+)
+@pytest.mark.parametrize(
+    "atraso", ATRASOS * REPETICOES, ids=lambda a: f"{a * 1000:g}ms"
+)
+def test_dois_sinais_seguidos_sao_uma_parada_limpa(
+    servidor: Api,
+    tmp_path: Path,
+    sinais: tuple[int, int],
+    codigo: int,
+    atraso: float,
+) -> None:
+    """Sem trava, sem traceback, código 0 (130 no SIGINT), jornal íntegro e retomada."""
+    saida = tmp_path / "bruto"
+    rc, texto = _sinais_seguidos(servidor, tmp_path, sinais, atraso)
+    # juntos, o Python trata o SIGINT antes do SIGTERM, seja qual for a ordem de envio
+    aceitos = (0, 130) if sinais[0] != sinais[1] and atraso == 0 else (codigo,)
+    assert rc in aceitos, texto
+    assert "Traceback" not in texto, texto
+    resumo, _ = json.JSONDecoder().raw_decode(texto[texto.index("{") :])
+    assert resumo["motivo_da_parada"] == "sinal"
+    for jornal in (saida / ".backfill" / "msc").glob("*.jsonl"):
+        assert Jornal(jornal).reparar() == 0, f"{jornal.name} com registro incompleto"
+        chaves = [json.loads(linha)["u"] for linha in jornal.read_text().splitlines()]
+        assert len(chaves) == len(set(chaves)), "unidade duplicada no jornal"
+
+    fim = _terminar(servidor, saida)
+    assert fim.returncode == 0, fim.stdout + fim.stderr
+    _confere(servidor, saida, max_repetidas=2 * WORKERS)

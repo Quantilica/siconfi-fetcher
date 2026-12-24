@@ -98,7 +98,7 @@ quantilica siconfi backfill --msc -o /data/siconfi --ente 35 --ente 3550308 --an
 ```
 
 - O estado fica em `<saída>/.backfill/`: um jornal por (ente, ano) com uma linha por consulta concluída (ente, ano, mês, classe e tipo de valor) e o `msc.json` com os (ente, ano) já fechados. Uma morte no meio da gravação deixa no máximo a consulta em andamento por refazer; nenhuma linha se repete.
-- `SIGTERM` e `SIGINT` interrompem limpo. Saída 0 para carga completa, fatia terminada e `SIGTERM`; 130 para `SIGINT`; 1 se sobrou falha ou a fonte ficou fora do ar (cinco grupos seguidos falhando).
+- `SIGTERM` e `SIGINT` interrompem limpo; só o primeiro sinal interrompe, os seguintes só ficam registrados. Saída 0 para carga completa, fatia terminada e `SIGTERM`; 130 para `SIGINT`; 1 se sobrou falha ou a fonte ficou fora do ar (cinco grupos seguidos falhando).
 - Só baixa o movimento mensal (`period_change`) e o saldo inicial de janeiro; saldo inicial e final dos demais meses saem da soma acumulada do movimento.
 - `SICONFI_API_URL` troca o endereço da API (usado nos testes).
 

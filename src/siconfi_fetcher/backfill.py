@@ -27,8 +27,9 @@ ano corrente nunca fecha o jornal.
 
 **Parada limpa.** ``SIGTERM`` e ``SIGINT`` interrompem a consulta em andamento (a
 unidade é refeita na retomada) e, se chegam durante a gravação de uma linha, esperam
-ela terminar. ``--ate`` e ``--max-minutos`` limitam a fatia: a execução termina depois
-da unidade em curso.
+ela terminar. Só o primeiro sinal interrompe; os seguintes (o systemd e o script de
+coleta mandam ``SIGTERM`` duas vezes) apenas ficam registrados. ``--ate`` e
+``--max-minutos`` limitam a fatia: a execução termina depois da unidade em curso.
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ from __future__ import annotations
 import calendar
 import contextlib
 import datetime as dt
+import itertools
 import json
 import logging
 import os
@@ -308,9 +310,10 @@ def prazo_de(
 class Parada:
     """Pedido de parada: sinal (``SIGTERM``/``SIGINT``) e prazo da fatia.
 
-    O sinal interrompe a consulta em andamento (levanta :class:`Interrompido`), exceto
-    dentro de :meth:`protegido`, onde só marca o pedido: a gravação termina e a parada
-    vale na unidade seguinte.
+    O primeiro sinal interrompe a consulta em andamento (levanta :class:`Interrompido`),
+    exceto dentro de :meth:`protegido`, onde só marca o pedido: a gravação termina e a
+    parada vale na unidade seguinte. Os sinais seguintes só marcam. O tratador não
+    adquire lock (um sinal que reentra nele esperaria o lock que ele mesmo segura).
     """
 
     def __init__(
@@ -321,25 +324,34 @@ class Parada:
     ) -> None:
         self.prazo = prazo
         self._relogio = relogio or (lambda: dt.datetime.now().astimezone())
-        self._pedido = threading.Event()
+        self._pedido = False
         self.sinal: int | None = None
         self._protegido = 0
+        self._ordem = itertools.count()
         self._antigos: dict[int, Any] = {}
 
     def pedir(self, sinal: int | None = None) -> None:
-        """Marca o pedido de parada."""
-        if sinal is not None:
+        """Marca o pedido de parada (``sinal`` só vale se ainda não houver um)."""
+        if sinal is not None and self.sinal is None:
             self.sinal = sinal
-        self._pedido.set()
+        self._pedido = True
 
     def _tratar(self, signum: int, _frame: FrameType | None) -> None:
-        self.pedir(signum)
-        if not self._protegido:
+        # next() de itertools.count é uma só chamada em C: o sinal que reentra aqui
+        # recebe o número seguinte, então só uma chamada vê 0 e pode levantar
+        primeiro = next(self._ordem) == 0
+        self.pedir(signum if primeiro else None)
+        if primeiro and not self._protegido:
             raise Interrompido(signal.Signals(signum).name)
 
     @contextlib.contextmanager
-    def instalar(self) -> Iterator[Parada]:
-        """Instala o tratador de ``SIGTERM`` e ``SIGINT`` (só no thread principal)."""
+    def instalar(self, *, ignorar_no_fim: bool = False) -> Iterator[Parada]:
+        """Instala o tratador de ``SIGTERM`` e ``SIGINT`` (só no thread principal).
+
+        ``ignorar_no_fim`` os ignora na saída, em vez de restaurar o padrão: o processo
+        acaba logo depois e, na finalização do Python, um sinal tardio mataria o
+        processo (código -15) com o trabalho já salvo.
+        """
         if threading.current_thread() is not threading.main_thread():
             yield self
             return
@@ -349,7 +361,7 @@ class Parada:
             yield self
         finally:
             for signum, antigo in self._antigos.items():
-                signal.signal(signum, antigo)
+                signal.signal(signum, signal.SIG_IGN if ignorar_no_fim else antigo)
             self._antigos.clear()
 
     @contextlib.contextmanager
@@ -361,10 +373,14 @@ class Parada:
         finally:
             self._protegido -= 1
 
+    def silenciar(self) -> None:
+        """Daqui em diante nenhum sinal levanta: só marca (fim da execução)."""
+        self._protegido += 1
+
     @property
     def motivo(self) -> str | None:
         """``sinal``, ``prazo`` ou ``None`` se pode seguir."""
-        if self._pedido.is_set():
+        if self._pedido:
             return "sinal"
         if self.prazo is not None and self._relogio() >= self.prazo:
             return "prazo"
@@ -532,12 +548,18 @@ def _resultados(
     try:
         while True:
             try:
-                yield respostas.get(timeout=0.2)
+                resposta = respostas.get(timeout=0.2)
             except queue.Empty:
                 if parada.motivo:
                     cancelar.set()
                 if not any(t.is_alive() for t in threads) and respostas.empty():
                     return
+            else:
+                yield resposta
+                if (
+                    parada.motivo
+                ):  # sinal dentro de protegido(): vale na unidade seguinte
+                    cancelar.set()
     finally:
         cancelar.set()
 
@@ -582,14 +604,14 @@ def executar_msc(
     with trava(saida):
         pasta_jornais = _dir_jornal(saida)
         checkpoint = Checkpoint(saida / ".backfill" / "msc.json")
-        if reiniciar:
-            for antigo in pasta_jornais.glob("*.jsonl"):
-                antigo.unlink()
-            checkpoint.salvar(agora_fn())
-        else:
-            checkpoint.carregar()
         falhas_seguidas = 0
         try:
+            if reiniciar:
+                for antigo in pasta_jornais.glob("*.jsonl"):
+                    antigo.unlink()
+                checkpoint.salvar(agora_fn())
+            else:
+                checkpoint.carregar()
             for ente in entes:
                 for ano in range(ano_inicio, ano_fim + 1):
                     unidades = unidades_do_grupo(ente.cod_ibge, ano, hoje)
