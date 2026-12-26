@@ -24,7 +24,7 @@ import datetime as dt
 from typing import Any
 
 from .client import consulta_url
-from .constants import ESCOPO_ESTADOS_CAPITAIS, FAMILIAS, Familia, api_url
+from .constants import ESCOPO_ESTADOS_CAPITAIS, FAMILIAS, Familia, api_url, hoje_utc
 
 __all__ = [
     "GROUPS",
@@ -179,7 +179,7 @@ def list_datasets(
     group: str | None = None, *, hoje: dt.date | None = None
 ) -> list[dict[str, Any]]:
     """Entradas de um grupo, de um apelido ou de todos os grupos."""
-    hoje = hoje or dt.date.today()
+    hoje = hoje or hoje_utc()
     familias = {f.dataset_id: f for f in FAMILIAS}
     if group is None:
         chaves = list(familias)

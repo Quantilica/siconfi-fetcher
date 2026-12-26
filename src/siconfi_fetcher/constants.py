@@ -27,6 +27,7 @@ __all__ = [
     "Familia",
     "api_url",
     "ano_corrente",
+    "hoje_utc",
 ]
 
 SOURCE_ID = "siconfi"
@@ -130,6 +131,15 @@ def api_url() -> str:
     return os.environ.get(URL_ENV, "").strip().rstrip("/") or API_URL
 
 
+def hoje_utc() -> dt.date:
+    """A data de hoje no relógio do ``sync`` (UTC, o de ``SiconfiFetcherApp.agora``).
+
+    O catálogo e o ``sync`` precisam concordar sobre qual é o dia: entre 21h e 24h
+    (horário de Brasília) de 31/12 a data local ainda é 31/12 e a UTC já é 01/01.
+    """
+    return dt.datetime.now(dt.UTC).date()
+
+
 def ano_corrente(hoje: dt.date | None = None) -> int:
-    """Ano de ``hoje``."""
-    return (hoje or dt.date.today()).year
+    """Ano de ``hoje`` (por padrão, o do relógio UTC do ``sync``)."""
+    return (hoje or hoje_utc()).year

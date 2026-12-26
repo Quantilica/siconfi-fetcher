@@ -9,6 +9,7 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ### Corrigido
 - **Virada de ano: o período do ano que acabou de fechar e que a fonte ainda não publicou não é mais erro.** O RREO do 6º bimestre e o RGF do 3º quadrimestre de 2026 só aparecem na API em fins de janeiro de 2027 (prazo legal de 30 dias; em 2025 as primeiras entregas entraram em 27 e 30/01/2026 e parte chegou até maio), e a DCA de 2026 em abril de 2027 (prazo de 30 de abril; primeiras entregas de 2025 em 17/04/2026). Antes, a regra `ano >= ano corrente` deixava esses períodos de fora da lista de "a publicar" na virada, e a resposta com zero linhas fazia o `sync` falhar com "zero linhas para um período já fechado". Agora o catálogo marca `pending_publication` até o prazo legal mais 30 dias de folga (`catalog.a_publicar`), e o `sync` usa a mesma regra: zero linhas dentro desse prazo fica anotado como "sem-linhas" e é reconferido pela janela de 7 dias; passada a folga, volta a ser erro. O catálogo não muda de entradas nem de identificadores; só a marca `pending_publication` aparece mais tempo. Nada é reconvertido.
+- **O catálogo e o `sync` passam a contar o mesmo dia.** O `sync` usa o relógio UTC e `list_datasets` (sem `hoje=`) usava a data local; entre 21h e 24h (Brasília) de 31/12 um dizia 2027 e o outro 2026. `list_datasets` e `ano_corrente` usam agora o mesmo relógio UTC (`constants.hoje_utc`). O `backfill --msc` mantém a data local de propósito: ela entra nos nomes dos arquivos e a carga em andamento já segue essa regra.
 
 ## [0.2.0] - 2026-12-23
 

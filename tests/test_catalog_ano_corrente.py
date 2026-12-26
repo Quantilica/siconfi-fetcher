@@ -166,3 +166,43 @@ def test_extrato_do_ano_velho_nao_fica_pendente() -> None:
     # a fonte sempre tem entregas de um exercício que já terminou
     entrada = _entrada("extrato-entregas", D(2027, 1, 15), 2026)
     assert "pending_publication" not in entrada
+
+
+# -- o relógio do catálogo e o do sync são o mesmo (UTC) ------------------------------
+
+
+def test_catalogo_e_sync_usam_o_mesmo_dia_entre_21h_e_24h_de_31_de_dezembro(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """22h de 31/12 em Brasília já é 01/01 em UTC: o ``sync`` conta 2027, e o catálogo
+    sem ``hoje=`` também tem de listar 2027 (antes usava a data local, 2026)."""
+    import types
+
+    from siconfi_fetcher import catalog, constants
+    from siconfi_fetcher.plugin import fetcher
+
+    class _Data(dt.date):
+        @classmethod
+        def today(cls) -> _Data:
+            return cls(2026, 12, 31)  # data local, UTC-3
+
+    class _Instante(dt.datetime):
+        @classmethod
+        def now(cls, tz: dt.tzinfo | None = None) -> _Instante:
+            if tz is None:
+                return cls(2026, 12, 31, 22, 0)
+            return cls(2027, 1, 1, 1, 0, tzinfo=dt.UTC)
+
+    relogio = types.SimpleNamespace(
+        date=_Data, datetime=_Instante, UTC=dt.UTC, timedelta=dt.timedelta
+    )
+    monkeypatch.setattr(catalog, "dt", relogio)
+    monkeypatch.setattr(constants, "dt", relogio)
+    monkeypatch.setattr(
+        fetcher, "agora", lambda: dt.datetime(2027, 1, 1, 1, 0, tzinfo=dt.UTC)
+    )
+
+    assert fetcher.hoje() == D(2027, 1, 1)
+    assert constants.ano_corrente() == 2027
+    anos = {e["year"] for e in catalog.list_datasets("dca")}
+    assert max(anos) == fetcher.hoje().year == 2027
