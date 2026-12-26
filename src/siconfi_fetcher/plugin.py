@@ -36,7 +36,7 @@ from .bruto import (
     ultima_versao,
     verificado_em,
 )
-from .catalog import GROUP_ALIASES, GROUPS, list_datasets
+from .catalog import GROUP_ALIASES, GROUPS, a_publicar, list_datasets
 from .client import SiconfiApi, siconfi_client
 from .coleta import (
     Ente,
@@ -266,7 +266,12 @@ class SiconfiFetcherApp(FetcherApp):
             if (
                 not rows
                 and entry.get("year") is not None
-                and int(entry["year"]) < self.hoje().year
+                and not a_publicar(
+                    str(entry["group"]),
+                    int(entry["year"]),
+                    entry.get("periodo"),
+                    self.hoje(),
+                )
             ):
                 raise FetchError(
                     f"{entry['id']}: a fonte devolveu zero linhas para um período "

@@ -102,3 +102,67 @@ def test_periodo_novo_usa_o_padrao_de_id_e_slug() -> None:
     assert nova[0]["pending_publication"] is True
     assert nova[0]["slug"].startswith("bim1-")
     assert nova[0]["id"] == f"rreo_2027_{nova[0]['slug']}"
+
+
+# -- período do ano velho que a fonte ainda não publicou -------------------------------
+
+
+def _entrada(grupo: str, hoje: dt.date, ano: int, periodo: int | None = None) -> dict:
+    return next(
+        e
+        for e in list_datasets(grupo, hoje=hoje)
+        if e["year"] == ano and e.get("periodo") == periodo
+    )
+
+
+@pytest.mark.parametrize(
+    ("grupo", "periodo", "hoje", "pendente"),
+    [
+        # 6º bimestre de 2026: prazo legal 30/01/2027, mais 30 dias de folga
+        ("rreo", 6, D(2027, 1, 1), True),
+        ("rreo", 6, D(2027, 1, 15), True),
+        ("rreo", 6, D(2027, 3, 1), True),
+        ("rreo", 6, D(2027, 3, 2), False),
+        # 3º quadrimestre de 2026: mesmo prazo
+        ("rgf", 3, D(2027, 1, 1), True),
+        ("rgf", 3, D(2027, 3, 2), False),
+        # os períodos que já venciam antes da virada não voltam a ser pendentes
+        ("rreo", 5, D(2027, 1, 1), False),
+        ("rgf", 2, D(2027, 1, 1), False),
+    ],
+)
+def test_periodo_do_ano_velho_e_pendente_ate_o_prazo_mais_a_folga(
+    grupo: str, periodo: int, hoje: dt.date, pendente: bool
+) -> None:
+    entrada = _entrada(grupo, hoje, 2026, periodo)
+    assert entrada.get("pending_publication", False) is pendente
+
+
+@pytest.mark.parametrize(
+    ("hoje", "pendente"),
+    [
+        (D(2027, 1, 1), True),
+        (D(2027, 4, 30), True),  # prazo legal da DCA de 2026
+        (D(2027, 5, 30), True),
+        (D(2027, 5, 31), False),
+    ],
+)
+def test_dca_do_ano_velho_e_pendente_ate_o_prazo_mais_a_folga(
+    hoje: dt.date, pendente: bool
+) -> None:
+    assert _entrada("dca", hoje, 2026).get("pending_publication", False) is pendente
+    # o exercício de dois anos atrás já está fechado
+    assert "pending_publication" not in _entrada("dca", hoje, 2025)
+
+
+def test_virada_de_2027_para_2028_repete_o_mesmo_padrao() -> None:
+    assert _entrada("rreo", D(2028, 1, 15), 2027, 6)["pending_publication"] is True
+    assert _entrada("rgf", D(2028, 1, 15), 2027, 3)["pending_publication"] is True
+    assert _entrada("dca", D(2028, 1, 15), 2027)["pending_publication"] is True
+    assert "pending_publication" not in _entrada("dca", D(2028, 1, 15), 2026)
+
+
+def test_extrato_do_ano_velho_nao_fica_pendente() -> None:
+    # a fonte sempre tem entregas de um exercício que já terminou
+    entrada = _entrada("extrato-entregas", D(2027, 1, 15), 2026)
+    assert "pending_publication" not in entrada

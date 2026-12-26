@@ -372,3 +372,41 @@ def test_janelas_do_periodo_recente_nao_sao_espalhadas(app) -> None:
         if int(e["year"]) >= AGORA.year - 1
     ]
     assert {app._janela(e) for e in recentes} == {dt.timedelta(days=7)}
+
+
+# -- virada de ano: o período velho que a fonte ainda não publicou não é erro ----------
+
+
+@pytest.mark.parametrize(
+    ("grupo", "filtro"),
+    [
+        ("dca", {"year": 2026}),
+        ("rreo", {"year": 2026, "periodo": 6}),
+        ("rgf", {"year": 2026, "periodo": 3}),
+    ],
+)
+def test_periodo_de_2026_sem_linhas_em_janeiro_de_2027_e_pulado_sem_erro(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, grupo, filtro
+) -> None:
+    janeiro = dt.datetime(2027, 1, 5, 9, 0, tzinfo=dt.UTC)
+    monkeypatch.setattr(app, "agora", lambda: janeiro)
+    entrada = next(
+        e
+        for e in list_datasets(grupo, hoje=janeiro.date())
+        if all(e.get(k) == v for k, v in filtro.items())
+    )
+    caminho = app.download_entry(entrada, tmp_path)
+    assert not caminho.exists()
+    assert app.download_skip_reason(entrada, caminho) == "sem-linhas"
+
+
+def test_dca_de_2026_sem_linhas_depois_do_prazo_e_da_folga_volta_a_ser_erro(
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    junho = dt.datetime(2027, 6, 15, 9, 0, tzinfo=dt.UTC)
+    monkeypatch.setattr(app, "agora", lambda: junho)
+    entrada = next(
+        e for e in list_datasets("dca", hoje=junho.date()) if e["year"] == 2026
+    )
+    with pytest.raises(FetchError, match="zero linhas"):
+        app.download_entry(entrada, tmp_path)

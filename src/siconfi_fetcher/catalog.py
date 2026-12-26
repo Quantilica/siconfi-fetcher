@@ -19,6 +19,7 @@ Apelidos: ``padrao`` (os cinco da fase 1) e ``msc`` (os dois da MSC).
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 from typing import Any
 
@@ -30,6 +31,7 @@ __all__ = [
     "GROUP_ALIASES",
     "NOTA_MSC",
     "PADRAO",
+    "a_publicar",
     "entries_for",
     "list_datasets",
 ]
@@ -44,6 +46,46 @@ GROUP_ALIASES: dict[str, list[str]] = {
     "padrao": PADRAO,
     "msc": ["msc-movimento", "msc-saldo-inicial"],
 }
+
+
+PRAZO_RELATORIO_DIAS = 30
+"""Prazo legal (LRF) do RREO e do RGF: 30 dias depois de fechado o bimestre ou o
+quadrimestre. A fonte confirma: em 2025 as primeiras entregas do 6º bimestre e do 3º
+quadrimestre entraram em 27 e 30 de janeiro de 2026."""
+PRAZO_DCA = (4, 30)
+"""A DCA de um exercício vence em 30 de abril do ano seguinte (as primeiras entregas
+de 2025 entraram em 17 de abril de 2026)."""
+FOLGA_DE_PUBLICACAO_DIAS = 30
+"""Depois do prazo, a fonte ainda recebe entrega atrasada (parte do 6º bimestre de
+2025 só chegou em maio). Durante a folga, zero linhas ainda é "não publicou"; passada
+a folga, é erro."""
+
+
+def a_publicar(dataset_id: str, ano: int, periodo: int | None, hoje: dt.date) -> bool:
+    """O período pode ainda não estar na fonte (zero linhas não é falha).
+
+    Vale para o ano corrente inteiro e, para o ano que acabou de fechar, até o prazo
+    legal do período mais a folga: o 6º bimestre e o 3º quadrimestre de 2026 só
+    aparecem em fins de janeiro de 2027 e a DCA de 2026, em abril de 2027.
+    """
+    if ano >= hoje.year:
+        return True
+    familia = next((f for f in FAMILIAS if f.dataset_id == dataset_id), None)
+    if familia is None or not familia.coletado:
+        return False
+    if not familia.periodos:
+        # a DCA tem prazo; o extrato de entregas de um exercício encerrado já tem linhas
+        if dataset_id != "dca":
+            return False
+        prazo = dt.date(ano + 1, *PRAZO_DCA)
+    elif periodo is None:
+        return False
+    else:
+        meses = 12 // len(familia.periodos)
+        mes_final = periodo * meses
+        fim = dt.date(ano, mes_final, calendar.monthrange(ano, mes_final)[1])
+        prazo = fim + dt.timedelta(days=PRAZO_RELATORIO_DIAS)
+    return hoje <= prazo + dt.timedelta(days=FOLGA_DE_PUBLICACAO_DIAS)
 
 
 def periodos_disponiveis(familia: Familia, ano: int, hoje: dt.date) -> list[int]:
@@ -73,8 +115,8 @@ def _entry(
         slug = ESCOPO_ESTADOS_CAPITAIS
         if periodo is not None:
             slug = f"{familia.rotulo_periodo}{periodo}-{slug}"
-        # o ano corrente (e o último período fechado) pode não estar publicado
-        pendente = ano >= hoje.year
+        # o ano corrente e o período que acabou de fechar podem não estar publicados
+        pendente = a_publicar(familia.dataset_id, ano, periodo, hoje)
         if familia.dataset_id == "extrato-entregas":
             params = {"an_referencia": ano}
         elif familia.dataset_id == "dca":
