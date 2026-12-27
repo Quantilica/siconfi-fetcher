@@ -22,6 +22,8 @@ from quantilica.core.sync import FreshnessPolicy
 
 from .backfill import (
     DIAS_DE_REENVIO,
+    DIAS_DE_REENVIO_MINIMO,
+    INTERVALO_RECONSULTA_HORAS,
     FonteIndisponivel,
     Interrompido,
     Parada,
@@ -422,6 +424,24 @@ def backfill(
             ),
         ),
     ] = DIAS_DE_REENVIO,
+    aceitar_prazo_curto: Annotated[
+        bool,
+        typer.Option(
+            "--aceitar-prazo-curto",
+            help=(
+                f"Permite --dias-de-reenvio abaixo de {DIAS_DE_REENVIO_MINIMO}: um "
+                "prazo curto fecha grupos que não reabrem"
+            ),
+        ),
+    ] = False,
+    intervalo_reconsulta_horas: Annotated[
+        float,
+        typer.Option(
+            "--intervalo-reconsulta-horas",
+            min=0,
+            help="Não refaz a consulta vazia feita há menos de N horas",
+        ),
+    ] = INTERVALO_RECONSULTA_HORAS,
     workers: Annotated[
         int,
         typer.Option(
@@ -461,6 +481,14 @@ def backfill(
     if not msc:
         console.print("[red]Erro:[/red] indique o que carregar: --msc")
         raise typer.Exit(2)
+    if dias_de_reenvio < DIAS_DE_REENVIO_MINIMO and not aceitar_prazo_curto:
+        console.print(
+            f"[red]Erro:[/red] --dias-de-reenvio {dias_de_reenvio} é menor que "
+            f"{DIAS_DE_REENVIO_MINIMO}: um prazo curto fecha grupos (ente, ano) com "
+            "mês ainda não entregue, e o grupo fechado não reabre. Use "
+            "--aceitar-prazo-curto se é isso mesmo que se quer."
+        )
+        raise typer.Exit(2)
     saida = output or fetcher.default_output
     try:
         prazo = prazo_de(ate=ate, max_minutos=max_minutos)
@@ -484,7 +512,8 @@ def backfill(
         console.print(f"[red]Erro:[/red] {exc}")
         raise typer.Exit(1) from None
     console.print(
-        f"MSC: {len(entes)} ente(s); saída {saida}; prazo {prazo or 'nenhum'}"
+        f"MSC: {len(entes)} ente(s); saída {saida}; prazo {prazo or 'nenhum'}; "
+        f"dias de reenvio {dias_de_reenvio}"
     )
     codigo = 0
     resultado = ResultadoBackfill()
@@ -504,6 +533,7 @@ def backfill(
                     workers=workers,
                     api_factory=fetcher.api_por_thread,
                     dias_de_reenvio=dias_de_reenvio,
+                    intervalo_reconsulta_horas=intervalo_reconsulta_horas,
                 )
             except FonteIndisponivel as exc:
                 console.print(f"[red]Fonte indisponível:[/red] {exc}")
