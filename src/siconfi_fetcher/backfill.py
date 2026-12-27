@@ -97,9 +97,8 @@ DIAS_DE_REENVIO = 90
 """Mês vazio com menos que isto não é definitivo (a entrega pode atrasar).
 
 Vale também para o ano: ele só encerra (jornal apagado, grupo no checkpoint) depois que
-o fim de dezembro passou deste tanto de dias. É uma folga conservadora; o prazo
-normativo de entrega da MSC mensal não está registrado neste repositório. É o padrão do
-parâmetro ``dias_de_reenvio``."""
+o fim de dezembro passou deste tanto de dias. É um padrão do coletor, não um prazo
+normativo de entrega da MSC mensal. É o padrão do parâmetro ``dias_de_reenvio``."""
 DIAS_DE_REENVIO_MINIMO = 60
 """Abaixo disto a CLI exige confirmação explícita: o grupo fechado não reabre."""
 INTERVALO_RECONSULTA_HORAS = 24.0
