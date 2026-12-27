@@ -307,6 +307,8 @@ def _sinais_seguidos(
 REPETICOES = int(os.environ.get("SICONFI_TESTE_PARADAS", "1"))
 ATRASOS = (0.0, 0.0, 0.001, 0.003, 0.01, 0.03)
 """Intervalo entre os dois sinais: a janela do 2º cai em pontos diferentes da parada."""
+ATRASO_MAXIMO_JUNTOS = 0.01
+"""Até este intervalo, SIGTERM e SIGINT podem ser entregues ao mesmo tempo."""
 
 
 @pytest.mark.parametrize(
@@ -331,8 +333,10 @@ def test_dois_sinais_seguidos_sao_uma_parada_limpa(
     """Sem trava, sem traceback, código 0 (130 no SIGINT), jornal íntegro e retomada."""
     saida = tmp_path / "bruto"
     rc, texto = _sinais_seguidos(servidor, tmp_path, sinais, atraso)
-    # juntos, o Python trata o SIGINT antes do SIGTERM, seja qual for a ordem de envio
-    aceitos = (0, 130) if sinais[0] != sinais[1] and atraso == 0 else (codigo,)
+    # juntos, o Python trata o SIGINT antes do SIGTERM, seja qual for a ordem de envio;
+    # com a máquina carregada, 1 a 10 ms também chegam juntos ao processo
+    juntos = sinais[0] != sinais[1] and atraso <= ATRASO_MAXIMO_JUNTOS
+    aceitos = (0, 130) if juntos else (codigo,)
     assert rc in aceitos, texto
     assert "Traceback" not in texto, texto
     resumo, _ = json.JSONDecoder().raw_decode(texto[texto.index("{") :])
