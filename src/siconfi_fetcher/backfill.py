@@ -22,8 +22,12 @@ unidade entra no bruto uma vez, qualquer que seja o número de interrupções.
 
 **Mês recente vazio.** A API responde 200 com ``items`` vazio para mês que o ente ainda
 não entregou. Unidade vazia de mês com menos de 90 dias não é definitiva: volta a ser
-consultada nas execuções seguintes (a última linha do jornal para a unidade vale), e o
-ano corrente nunca fecha o jornal.
+consultada nas execuções seguintes (a última linha do jornal para a unidade vale). Por
+isso um ano só fecha o jornal (e entra no checkpoint) depois que o último mês dele
+passou desses 90 dias (:func:`ano_encerrado`): o ano corrente nunca fecha, e o ano que
+acabou de virar fica em aberto até lá (em janeiro, novembro e dezembro do ano anterior
+ainda podem estar vazios e voltam a ser consultados). Os 90 dias são o parâmetro
+``dias_de_reenvio`` (:data:`DIAS_DE_REENVIO`).
 
 **Parada limpa.** ``SIGTERM`` e ``SIGINT`` interrompem a consulta em andamento (a
 unidade é refeita na retomada) e, se chegam durante a gravação de uma linha, esperam
@@ -74,6 +78,7 @@ __all__ = [
     "Parada",
     "ResultadoBackfill",
     "Unidade",
+    "ano_encerrado",
     "executar_msc",
     "meses_fechados",
     "prazo_de",
@@ -82,7 +87,12 @@ __all__ = [
 ]
 
 DIAS_DE_REENVIO = 90
-"""Mês vazio com menos que isto não é definitivo (a entrega pode atrasar)."""
+"""Mês vazio com menos que isto não é definitivo (a entrega pode atrasar).
+
+Vale também para o ano: ele só encerra (jornal apagado, grupo no checkpoint) depois que
+o fim de dezembro passou deste tanto de dias. O repositório não traz o prazo de entrega
+da MSC mensal; 90 dias é o valor conservador do coletor e cobre o prazo e a entrega
+atrasada. É o padrão do parâmetro ``dias_de_reenvio``."""
 FALHAS_SEGUIDAS_MAXIMAS = 5
 """Grupos seguidos com falha de consulta: a fonte está fora, a execução para."""
 MOVIMENTO = "period_change"
@@ -144,18 +154,36 @@ def unidades_do_grupo(ente: int, ano: int, hoje: dt.date) -> list[Unidade]:
     return unidades
 
 
-def unidade_final(unidade: Unidade, linhas: int, hoje: dt.date) -> bool:
+def _fim_do_mes(ano: int, mes: int) -> dt.date:
+    return dt.date(ano, mes, calendar.monthrange(ano, mes)[1])
+
+
+def unidade_final(
+    unidade: Unidade,
+    linhas: int,
+    hoje: dt.date,
+    dias_de_reenvio: int = DIAS_DE_REENVIO,
+) -> bool:
     """A unidade não precisa voltar a ser consultada.
 
-    Tem linhas, ou é de um mês com mais de :data:`DIAS_DE_REENVIO` dias (vazio de
-    verdade: o ente não enviou).
+    Tem linhas, ou é de um mês com mais de ``dias_de_reenvio`` dias (vazio de verdade:
+    o ente não enviou).
     """
     if linhas > 0:
         return True
-    fim = dt.date(
-        unidade.ano, unidade.mes, calendar.monthrange(unidade.ano, unidade.mes)[1]
-    )
-    return (hoje - fim).days > DIAS_DE_REENVIO
+    return (hoje - _fim_do_mes(unidade.ano, unidade.mes)).days > dias_de_reenvio
+
+
+def ano_encerrado(
+    ano: int, hoje: dt.date, dias_de_reenvio: int = DIAS_DE_REENVIO
+) -> bool:
+    """O ano pode fechar: o último mês dele passou do prazo de entrega e reenvio.
+
+    É a mesma regra de :func:`unidade_final` aplicada a dezembro, o mês que vence por
+    último. O ano que acabou de virar ainda não está encerrado: seus últimos meses
+    podem não ter sido entregues.
+    """
+    return (hoje - _fim_do_mes(ano, 12)).days > dias_de_reenvio
 
 
 class Jornal:
@@ -579,11 +607,16 @@ def executar_msc(
     progresso: Callable[[str], None] | None = None,
     workers: int = 1,
     api_factory: Callable[[], SiconfiApi] | None = None,
+    dias_de_reenvio: int = DIAS_DE_REENVIO,
 ) -> ResultadoBackfill:
     """Roda a carga da MSC dos ``entes`` (já na ordem desejada) até acabar ou parar.
 
     ``workers`` consultas em paralelo (``api_factory`` dá um cliente por thread; sem
     ela, todos usam ``api``).
+
+    ``dias_de_reenvio``: depois do fim de um mês, o vazio é "ainda não entregue" por
+    este tanto de dias, e o ano só fecha depois que dezembro passou dele. ``hoje`` é o
+    relógio (injetável nos testes).
 
     Retoma do checkpoint (``reiniciar`` o ignora e apaga os jornais). Não duplica
     linha: ver o texto do módulo.
@@ -630,7 +663,7 @@ def executar_msc(
                         u
                         for u in unidades
                         if u.chave not in feitas
-                        or not unidade_final(u, feitas[u.chave], hoje)
+                        or not unidade_final(u, feitas[u.chave], hoje, dias_de_reenvio)
                     ]
                     resultado.unidades_ja_feitas += len(unidades) - len(pendentes)
                     falhou = False
@@ -689,7 +722,7 @@ def executar_msc(
                         )
                         checkpoint.failed.pop(grupo, None)
                         resultado.falhas.pop(grupo, None)
-                        if ano < hoje.year:
+                        if ano_encerrado(ano, hoje, dias_de_reenvio):
                             checkpoint.completed.add(grupo)
                             jornal.remover()
                             resultado.grupos_concluidos += 1
