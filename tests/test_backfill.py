@@ -211,8 +211,15 @@ def test_ano_corrente_nao_fecha_e_a_unidade_vazia_vira_linha_na_retomada(
         api.geradores[endpoint] = gerador
     kw = {"ano_inicio": 2026, "ano_fim": 2026}
     entes = _entes(ENTE_A)
+    dia = dt.datetime(2026, 12, 9, 12, tzinfo=dt.UTC)
     primeira = executar_msc(
-        SiconfiApi(cliente, api.url), tmp_path, entes, parada=Parada(), hoje=HOJE, **kw
+        SiconfiApi(cliente, api.url),
+        tmp_path,
+        entes,
+        parada=Parada(),
+        hoje=HOJE,
+        relogio=lambda: dia,
+        **kw,
     )
     assert primeira.grupos_abertos == 1 and primeira.grupos_concluidos == 0
     assert not any(
@@ -222,7 +229,13 @@ def test_ano_corrente_nao_fecha_e_a_unidade_vazia_vira_linha_na_retomada(
     entregue["sim"] = True
     api.pedidos.clear()
     segunda = executar_msc(
-        SiconfiApi(cliente, api.url), tmp_path, entes, parada=Parada(), hoje=HOJE, **kw
+        SiconfiApi(cliente, api.url),
+        tmp_path,
+        entes,
+        parada=Parada(),
+        hoje=HOJE,
+        relogio=lambda: dia + dt.timedelta(days=1),  # passou o intervalo de reconsulta
+        **kw,
     )
     # só as 8 unidades de novembro voltaram a ser pedidas
     assert len(api.pedidos) == 8

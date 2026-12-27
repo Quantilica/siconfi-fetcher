@@ -29,6 +29,13 @@ acabou de virar fica em aberto até lá (em janeiro, novembro e dezembro do ano 
 ainda podem estar vazios e voltam a ser consultados). Os 90 dias são o parâmetro
 ``dias_de_reenvio`` (:data:`DIAS_DE_REENVIO`).
 
+O vazio só é definitivo se foi consultado mais de ``dias_de_reenvio`` dias depois do fim
+do mês: cada registro do jornal guarda o instante da consulta (chave ``d``), e uma
+consulta feita cedo demais não encerra a unidade só porque o tempo passou. Registro sem
+``d`` (jornal de versão anterior) vale como definitivo só em ano já encerrado. Uma
+unidade vazia consultada há menos de ``intervalo_reconsulta_horas`` espera, e o grupo
+em aberto só é consolidado de novo se trouxe linha nova.
+
 **Parada limpa.** ``SIGTERM`` e ``SIGINT`` interrompem a consulta em andamento (a
 unidade é refeita na retomada) e, se chegam durante a gravação de uma linha, esperam
 ela terminar. Só o primeiro sinal interrompe; os seguintes (o systemd e o script de
@@ -90,9 +97,14 @@ DIAS_DE_REENVIO = 90
 """Mês vazio com menos que isto não é definitivo (a entrega pode atrasar).
 
 Vale também para o ano: ele só encerra (jornal apagado, grupo no checkpoint) depois que
-o fim de dezembro passou deste tanto de dias. O repositório não traz o prazo de entrega
-da MSC mensal; 90 dias é o valor conservador do coletor e cobre o prazo e a entrega
-atrasada. É o padrão do parâmetro ``dias_de_reenvio``."""
+o fim de dezembro passou deste tanto de dias. É uma folga conservadora; o prazo
+normativo de entrega da MSC mensal não está registrado neste repositório. É o padrão do
+parâmetro ``dias_de_reenvio``."""
+DIAS_DE_REENVIO_MINIMO = 60
+"""Abaixo disto a CLI exige confirmação explícita: o grupo fechado não reabre."""
+INTERVALO_RECONSULTA_HORAS = 24.0
+"""Unidade vazia consultada há menos que isto não é consultada de novo (a próxima
+passada, ou o reinício da unidade, não repete a mesma consulta no mesmo dia)."""
 FALHAS_SEGUIDAS_MAXIMAS = 5
 """Grupos seguidos com falha de consulta: a fonte está fora, a execução para."""
 MOVIMENTO = "period_change"
@@ -163,15 +175,21 @@ def unidade_final(
     linhas: int,
     hoje: dt.date,
     dias_de_reenvio: int = DIAS_DE_REENVIO,
+    consultada: dt.datetime | None = None,
 ) -> bool:
     """A unidade não precisa voltar a ser consultada.
 
-    Tem linhas, ou é de um mês com mais de ``dias_de_reenvio`` dias (vazio de verdade:
-    o ente não enviou).
+    Tem linhas, ou está vazia e foi consultada mais de ``dias_de_reenvio`` dias depois
+    do fim do mês (vazio de verdade: o ente não enviou). ``consultada`` é o instante
+    da última consulta, do jornal; sem ele (registro de versão anterior) o vazio só é
+    definitivo em ano já encerrado (:func:`ano_encerrado`).
     """
     if linhas > 0:
         return True
-    return (hoje - _fim_do_mes(unidade.ano, unidade.mes)).days > dias_de_reenvio
+    if consultada is None:
+        return ano_encerrado(unidade.ano, hoje, dias_de_reenvio)
+    fim = _fim_do_mes(unidade.ano, unidade.mes)
+    return (consultada.date() - fim).days > dias_de_reenvio
 
 
 def ano_encerrado(
@@ -186,14 +204,38 @@ def ano_encerrado(
     return (hoje - _fim_do_mes(ano, 12)).days > dias_de_reenvio
 
 
+def _instante(valor: Any) -> dt.datetime | None:
+    """Lê o ``d`` de um registro do jornal (ISO 8601; sem fuso vale UTC)."""
+    if not isinstance(valor, str):
+        return None
+    try:
+        instante = dt.datetime.fromisoformat(valor)
+    except ValueError:
+        return None
+    return instante if instante.tzinfo else instante.replace(tzinfo=dt.UTC)
+
+
+def _consultada_ha_pouco(
+    quando: dt.datetime | None, agora: dt.datetime, horas: float
+) -> bool:
+    """A unidade foi consultada há menos de ``horas`` horas."""
+    return quando is not None and agora - quando < dt.timedelta(hours=horas)
+
+
 class Jornal:
     """Jornal das unidades concluídas de um (ente, ano): uma linha JSON por unidade."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def _registros(self) -> Iterator[tuple[str, list[dict[str, Any]], int]]:
-        """``(chave, linhas, fim do registro)`` até o primeiro registro inválido."""
+    def _registros(
+        self,
+    ) -> Iterator[tuple[str, list[dict[str, Any]], dt.datetime | None, int]]:
+        """``(chave, linhas, consulta, fim do registro)`` até o primeiro inválido.
+
+        ``consulta`` é o instante gravado em ``d`` (``None`` em registro antigo ou com
+        ``d`` ilegível: a chave extra é ignorada por quem não a conhece).
+        """
         if not self.path.is_file():
             return
         with open(self.path, "rb") as fh:
@@ -210,14 +252,14 @@ class Jornal:
                         raise ValueError("registro fora do formato")
                 except (ValueError, KeyError, TypeError):
                     return
-                yield chave, rows, fh.tell()
+                yield chave, rows, _instante(registro.get("d")), fh.tell()
 
     def reparar(self) -> int:
         """Corta o que sobra depois do último registro completo; devolve os bytes."""
         if not self.path.is_file():
             return 0
         fim = 0
-        for _chave, _rows, fim_do_registro in self._registros():
+        for _chave, _rows, _d, fim_do_registro in self._registros():
             fim = fim_do_registro
         sobra = self.path.stat().st_size - fim
         if sobra:
@@ -232,7 +274,11 @@ class Jornal:
 
     def concluidas(self) -> dict[str, int]:
         """``chave -> linhas`` das unidades concluídas (a última gravação vale)."""
-        return {chave: len(rows) for chave, rows, _ in self._registros()}
+        return {chave: len(rows) for chave, rows, _d, _ in self._registros()}
+
+    def consultas(self) -> dict[str, dt.datetime | None]:
+        """``chave -> instante da última consulta`` (``None`` em registro antigo)."""
+        return {chave: d for chave, _rows, d, _ in self._registros()}
 
     def textos(self) -> dict[str, list[str]]:
         """``chave -> linhas em texto JSON`` (a última gravação de cada unidade vale).
@@ -241,15 +287,25 @@ class Jornal:
         das linhas (uma ordem de grandeza menos que os objetos de uma carga grande).
         """
         saida: dict[str, list[str]] = {}
-        for chave, rows, _ in self._registros():
+        for chave, rows, _d, _ in self._registros():
             saida[chave] = [texto_da_linha(r) for r in rows]
         return saida
 
-    def acrescentar(self, chave: str, rows: list[dict[str, Any]]) -> int:
-        """Grava a unidade de uma vez, com ``fsync``; devolve os bytes."""
-        texto = json.dumps(
-            {"u": chave, "rows": rows}, ensure_ascii=False, separators=(",", ":")
-        )
+    def acrescentar(
+        self,
+        chave: str,
+        rows: list[dict[str, Any]],
+        consultada: dt.datetime | None = None,
+    ) -> int:
+        """Grava a unidade de uma vez, com ``fsync``; devolve os bytes.
+
+        ``consultada`` vai na chave ``d`` (ISO 8601 em UTC): o leitor da versão anterior
+        ignora chaves que não conhece.
+        """
+        registro: dict[str, Any] = {"u": chave, "rows": rows}
+        if consultada is not None:
+            registro["d"] = consultada.astimezone(dt.UTC).isoformat()
+        texto = json.dumps(registro, ensure_ascii=False, separators=(",", ":"))
         dados = (texto + "\n").encode("utf-8")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
@@ -260,9 +316,26 @@ class Jornal:
             os.close(fd)
         return len(dados)
 
+    @property
+    def marca(self) -> Path:
+        """Arquivo ao lado do jornal com o total de linhas da última consolidação."""
+        return self.path.with_suffix(".consolidado")
+
+    def consolidado_com(self) -> int | None:
+        """Total de linhas do jornal quando o bruto foi gravado pela última vez."""
+        try:
+            return int(self.marca.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def marcar_consolidado(self, linhas: int) -> None:
+        """Anota que o bruto já reflete ``linhas`` linhas do jornal."""
+        self.marca.write_text(str(linhas), encoding="utf-8")
+
     def remover(self) -> None:
         """Apaga o jornal (o bruto já tem as linhas)."""
         self.path.unlink(missing_ok=True)
+        self.marca.unlink(missing_ok=True)
 
 
 class Checkpoint:
@@ -438,6 +511,104 @@ class ResultadoBackfill:
         return not self.falhas
 
 
+def _pendentes(
+    unidades: Sequence[Unidade],
+    feitas: dict[str, int],
+    consultas: dict[str, dt.datetime | None],
+    hoje: dt.date,
+    dias_de_reenvio: int,
+    agora: dt.datetime,
+    intervalo_horas: float,
+) -> list[Unidade]:
+    """Unidades a consultar: as que faltam e as vazias nem finais nem recentes."""
+    saida: list[Unidade] = []
+    for u in unidades:
+        quando = consultas.get(u.chave)
+        if u.chave in feitas and (
+            unidade_final(u, feitas[u.chave], hoje, dias_de_reenvio, quando)
+            or _consultada_ha_pouco(quando, agora, intervalo_horas)
+        ):
+            continue
+        saida.append(u)
+    return saida
+
+
+def _encerra(
+    ano: int,
+    unidades: Sequence[Unidade],
+    feitas: dict[str, int],
+    consultas: dict[str, dt.datetime | None],
+    hoje: dt.date,
+    dias_de_reenvio: int,
+) -> bool:
+    """O grupo fecha: o ano está encerrado e nenhuma unidade pode voltar a mudar."""
+    return ano_encerrado(ano, hoje, dias_de_reenvio) and all(
+        u.chave in feitas
+        and unidade_final(
+            u, feitas[u.chave], hoje, dias_de_reenvio, consultas.get(u.chave)
+        )
+        for u in unidades
+    )
+
+
+def _concluir(
+    grupo: str,
+    jornal: Jornal,
+    unidades: Sequence[Unidade],
+    feitas: dict[str, int],
+    consultas: dict[str, dt.datetime | None],
+    *,
+    ente: int,
+    ano: int,
+    saida: Path,
+    hoje: dt.date,
+    dias_de_reenvio: int,
+    checkpoint: Checkpoint,
+    resultado: ResultadoBackfill,
+    parada: Parada,
+    producer: str,
+    url_base: str,
+    agora_fn: Callable[[], dt.datetime],
+) -> bool:
+    """Fecha o grupo (ano encerrado) ou o mantém em aberto; ``True`` se gravou o bruto.
+
+    O grupo em aberto só é consolidado de novo se o total de linhas do jornal mudou
+    desde a última consolidação (a marca ao lado do jornal).
+    """
+    encerra = _encerra(ano, unidades, feitas, consultas, hoje, dias_de_reenvio)
+    total = sum(feitas.values())
+    if not encerra and jornal.consolidado_com() == total:
+        resultado.grupos_abertos += 1
+        if checkpoint.failed.pop(grupo, None) is not None:
+            checkpoint.salvar(agora_fn())
+        resultado.falhas.pop(grupo, None)
+        return False
+    with parada.protegido():
+        _consolidar(
+            jornal,
+            ente,
+            ano,
+            saida,
+            hoje,
+            producer=producer,
+            resultado=resultado,
+            url_base=url_base,
+            agora=agora_fn(),
+            dias_de_reenvio=dias_de_reenvio,
+        )
+        checkpoint.failed.pop(grupo, None)
+        resultado.falhas.pop(grupo, None)
+        if encerra:
+            checkpoint.completed.add(grupo)
+            jornal.remover()
+            resultado.grupos_concluidos += 1
+        else:
+            jornal.marcar_consolidado(total)
+            resultado.grupos_abertos += 1
+        checkpoint.salvar(agora_fn())
+    return True
+
+
 def _dir_jornal(saida: Path) -> Path:
     return saida / ".backfill" / "msc"
 
@@ -474,6 +645,7 @@ def _consolidar(
     resultado: ResultadoBackfill,
     url_base: str,
     agora: dt.datetime,
+    dias_de_reenvio: int = DIAS_DE_REENVIO,
 ) -> None:
     """Grava os brutos de um (ente, ano) a partir do jornal (uma versão por dataset)."""
     por_dataset: dict[str, list[str]] = {
@@ -501,7 +673,12 @@ def _consolidar(
             url=f"{url_base}/msc_*?id_ente={ente}&an_referencia={ano}",
             source_id=SOURCE_ID,
             producer=producer,
-            metadata={"ente": ente, "ano": ano, "origem": "backfill-msc"},
+            metadata={
+                "ente": ente,
+                "ano": ano,
+                "origem": "backfill-msc",
+                "dias_de_reenvio": dias_de_reenvio,
+            },
             agora=agora,
         )
         if gravado.status != "unchanged":
@@ -608,6 +785,7 @@ def executar_msc(
     workers: int = 1,
     api_factory: Callable[[], SiconfiApi] | None = None,
     dias_de_reenvio: int = DIAS_DE_REENVIO,
+    intervalo_reconsulta_horas: float = INTERVALO_RECONSULTA_HORAS,
 ) -> ResultadoBackfill:
     """Roda a carga da MSC dos ``entes`` (já na ordem desejada) até acabar ou parar.
 
@@ -616,7 +794,11 @@ def executar_msc(
 
     ``dias_de_reenvio``: depois do fim de um mês, o vazio é "ainda não entregue" por
     este tanto de dias, e o ano só fecha depois que dezembro passou dele. ``hoje`` é o
-    relógio (injetável nos testes).
+    relógio (``relogio`` dá o instante gravado em cada consulta e conta o intervalo
+    de reconsulta; ambos são injetáveis nos testes).
+
+    ``intervalo_reconsulta_horas``: unidade vazia consultada há menos que isto espera.
+    O grupo ainda em aberto só é consolidado de novo se ganhou linha.
 
     Retoma do checkpoint (``reiniciar`` o ignora e apaga os jornais). Não duplica
     linha: ver o texto do módulo.
@@ -640,7 +822,10 @@ def executar_msc(
         falhas_seguidas = 0
         try:
             if reiniciar:
-                for antigo in pasta_jornais.glob("*.jsonl"):
+                for antigo in (
+                    *pasta_jornais.glob("*.jsonl"),
+                    *pasta_jornais.glob("*.consolidado"),
+                ):
                     antigo.unlink()
                 checkpoint.salvar(agora_fn())
             else:
@@ -659,12 +844,16 @@ def executar_msc(
                     jornal = Jornal(pasta_jornais / f"{ente.cod_ibge}_{ano}.jsonl")
                     jornal.reparar()
                     feitas = jornal.concluidas()
-                    pendentes = [
-                        u
-                        for u in unidades
-                        if u.chave not in feitas
-                        or not unidade_final(u, feitas[u.chave], hoje, dias_de_reenvio)
-                    ]
+                    consultas = jornal.consultas()
+                    pendentes = _pendentes(
+                        unidades,
+                        feitas,
+                        consultas,
+                        hoje,
+                        dias_de_reenvio,
+                        agora_fn(),
+                        intervalo_reconsulta_horas,
+                    )
                     resultado.unidades_ja_feitas += len(unidades) - len(pendentes)
                     falhou = False
                     sucessos = 0
@@ -683,10 +872,13 @@ def executar_msc(
                                 )
                             falhou = True
                             continue
+                        consulta = agora_fn()
                         with parada.protegido():
                             resultado.bytes_jornal += jornal.acrescentar(
-                                unidade.chave, resposta
+                                unidade.chave, resposta, consulta
                             )
+                        feitas[unidade.chave] = len(resposta)
+                        consultas[unidade.chave] = consulta
                         sucessos += 1
                         resultado.unidades += 1
                         resultado.linhas += len(resposta)
@@ -708,28 +900,25 @@ def executar_msc(
                             raise erro
                         continue
                     falhas_seguidas = 0
-                    with parada.protegido():
-                        _consolidar(
-                            jornal,
-                            ente.cod_ibge,
-                            ano,
-                            saida,
-                            hoje,
-                            producer=producer,
-                            resultado=resultado,
-                            url_base=api.base_url,
-                            agora=agora_fn(),
-                        )
-                        checkpoint.failed.pop(grupo, None)
-                        resultado.falhas.pop(grupo, None)
-                        if ano_encerrado(ano, hoje, dias_de_reenvio):
-                            checkpoint.completed.add(grupo)
-                            jornal.remover()
-                            resultado.grupos_concluidos += 1
-                        else:
-                            resultado.grupos_abertos += 1
-                        checkpoint.salvar(agora_fn())
-                    aviso(f"{grupo} ({ente.nome}) concluído")
+                    if _concluir(
+                        grupo,
+                        jornal,
+                        unidades,
+                        feitas,
+                        consultas,
+                        ente=ente.cod_ibge,
+                        ano=ano,
+                        saida=saida,
+                        hoje=hoje,
+                        dias_de_reenvio=dias_de_reenvio,
+                        checkpoint=checkpoint,
+                        resultado=resultado,
+                        parada=parada,
+                        producer=producer,
+                        url_base=api.base_url,
+                        agora_fn=agora_fn,
+                    ):
+                        aviso(f"{grupo} ({ente.nome}) concluído")
         except Interrompido:
             # sinal durante uma consulta: o jornal e o checkpoint já estão em dia
             resultado.motivo_da_parada = "sinal"
