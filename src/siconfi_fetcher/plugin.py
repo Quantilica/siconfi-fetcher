@@ -21,6 +21,7 @@ from quantilica.core.registry import FetcherInfo
 from quantilica.core.sync import FreshnessPolicy
 
 from .backfill import (
+    DIAS_DE_REENVIO,
     FonteIndisponivel,
     Interrompido,
     Parada,
@@ -410,6 +411,17 @@ def backfill(
     ano_fim: Annotated[
         int | None, typer.Option("--ano-fim", help="Último ano (padrão: o corrente)")
     ] = None,
+    dias_de_reenvio: Annotated[
+        int,
+        typer.Option(
+            "--dias-de-reenvio",
+            min=0,
+            help=(
+                "Dias depois do fim de um mês em que o vazio ainda é 'não entregue'; "
+                "o ano só fecha depois que dezembro passou deles"
+            ),
+        ),
+    ] = DIAS_DE_REENVIO,
     workers: Annotated[
         int,
         typer.Option(
@@ -491,6 +503,7 @@ def backfill(
                     progresso=console.print,
                     workers=workers,
                     api_factory=fetcher.api_por_thread,
+                    dias_de_reenvio=dias_de_reenvio,
                 )
             except FonteIndisponivel as exc:
                 console.print(f"[red]Fonte indisponível:[/red] {exc}")
