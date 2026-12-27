@@ -7,6 +7,8 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-12-27
+
 ### Corrigido
 - **`backfill --msc`: o ano só é dado por encerrado depois da janela de reenvio dos últimos meses.** A carga fechava o ano (apagava o jornal e o punha no `msc.json`) assim que ele terminava no calendário. Rodada em janeiro, fechava o ano anterior com novembro e dezembro ainda vazios e nunca mais os consultava, embora o vazio de um mês com menos de 90 dias seja tratado como "ainda não entregue". Agora o ano só fecha depois que dezembro passou de 90 dias (`ano_encerrado`: mais de 90 dias depois de 31 de dezembro); até lá o grupo fica em aberto e só as consultas vazias recentes voltam a ser feitas. Os 90 dias são o padrão do coletor, ajustável por `--dias-de-reenvio`, e não um prazo normativo de entrega.
   - Cada registro do jornal passa a guardar o instante da consulta (chave `d`), e um vazio só é definitivo se foi consultado mais de 90 dias depois do fim do mês: uma consulta feita cedo demais não encerra a unidade só porque o tempo passou. Registro sem `d` (jornal da versão anterior) vale como definitivo apenas em ano já encerrado, então os anos antigos não geram consulta nova. O formato do `msc.json` não muda e a versão anterior ainda lê os jornais (ignora a chave extra).
