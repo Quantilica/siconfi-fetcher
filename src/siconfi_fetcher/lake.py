@@ -38,14 +38,13 @@ import gzip
 import io
 import logging
 import re
-from functools import cache
-from importlib import resources
 from pathlib import Path
 from typing import Any, cast
 
 try:
     import polars as pl
     from quantilica.analytics.lake import ConvertResult, LakeWriter, output_id
+    from quantilica.analytics.lake_comum import load_packaged_contract, one_line
     from quantilica.analytics.schema import DataContract
     from quantilica.core.lake import (
         SCHEMA_VERSION,
@@ -91,11 +90,8 @@ _ANO = re.compile(r"^[a-z0-9-]+?_(\d{4})(?:_|$)")
 _PERIODO = re.compile(r"_(?:bim|quad)(\d)-")
 
 CONTRACTS_PACKAGE = "siconfi_fetcher"
-CONTRACTS_DIR = "contratos"
-CONTRACT_SUFFIX = ".columns.toml"
 
 
-@cache
 def contrato(dataset_id: str) -> DataContract:
     """Devolve o contrato de colunas empacotado de ``dataset_id`` (com cache).
 
@@ -106,24 +102,11 @@ def contrato(dataset_id: str) -> DataContract:
         FileNotFoundError: O dataset não tem contrato empacotado.
         ContratoInvalido: O contrato quebra as regras de um contrato tipado.
     """
-    recurso = (
-        resources.files(CONTRACTS_PACKAGE)
-        / CONTRACTS_DIR
-        / f"{dataset_id}{CONTRACT_SUFFIX}"
-    )
-    if not recurso.is_file():
-        raise FileNotFoundError(
-            f"sem contrato de colunas empacotado para {dataset_id!r}"
-        )
-    return DataContract.from_toml(recurso.read_text(encoding="utf-8"))
+    return load_packaged_contract(CONTRACTS_PACKAGE, dataset_id)
 
 
-def _uma_linha(exc: BaseException, limite: int = 600) -> str:
-    """A mensagem de erro numa linha só, para que a coluna e os exemplos da falha de
-    conversão não se percam (o motor lista as colunas nas linhas depois da primeira)."""
-    partes = [linha.strip() for linha in str(exc).splitlines() if linha.strip()]
-    texto = " ".join(partes) if partes else repr(exc)
-    return texto if len(texto) <= limite else texto[: limite - 1] + "…"
+#: Corte, em caracteres, da mensagem de erro no relatório da conversão.
+ERROR_LIMIT = 600
 
 
 def ano_do_nome(path: Path) -> int:
@@ -256,7 +239,9 @@ class SiconfiLakeConverter:
                 try:
                     self._converter_um(escritor, dataset, path, resultado)
                 except Exception as exc:  # noqa: BLE001 - um arquivo não derruba os demais
-                    resultado.errors.append(f"{path.name}: {_uma_linha(exc)}")
+                    resultado.errors.append(
+                        f"{path.name}: {one_line(exc, ERROR_LIMIT)}"
+                    )
         return resultado
 
     def _converter_um(

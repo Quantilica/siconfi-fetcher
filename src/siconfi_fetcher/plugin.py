@@ -16,6 +16,7 @@ import typer
 from quantilica.cli.sdk import CheckPlanItem, FetcherApp, make_resolve_groups
 from quantilica.core.exceptions import FetchError
 from quantilica.core.http import HttpClient
+from quantilica.core.lazy_convert import lazy_lake_convert
 from quantilica.core.manifests import read_manifest_sidecar
 from quantilica.core.registry import FetcherInfo
 from quantilica.core.sync import FreshnessPolicy
@@ -338,24 +339,11 @@ fetcher.resolve_groups = make_resolve_groups(
 )
 
 
-def convert(
-    input_dir: Path,
-    lake_dir: Path,
-    *,
-    dataset: list[str] | None = None,
-    force: bool = False,
-) -> Any:
-    """Converte arquivos brutos de siconfi para o lake Hive (Parquet)."""
-    try:
-        from siconfi_fetcher import lake
-    except ImportError as exc:
-        # Segue ImportError: é o que o `convert` e o `pipeline` do SDK tratam (saída 1
-        # com a instrução de instalação); outro tipo escaparia com traceback.
-        raise ImportError(
-            "Conversão para o lake requer o extra 'analysis'. "
-            "Instale com: quantilica install siconfi --extra analysis"
-        ) from exc
-    return lake.converter.convert(input_dir, lake_dir, datasets=dataset, force=force)
+convert = lazy_lake_convert(
+    "siconfi_fetcher",
+    install_name="siconfi",
+    doc="Converte arquivos brutos de siconfi para o lake Hive (Parquet).",
+)
 
 
 fetcher.command_convert(convert)
