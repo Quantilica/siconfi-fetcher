@@ -5,6 +5,12 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 O formato é baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/),
 e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Descontinuado
+
+- **`bruto.comprimir` emite `DeprecationWarning` quando usado** (importar não avisa) e será removido na próxima versão MAJOR. Use `gzip.GzipFile(mode="wb", mtime=0, compresslevel=6)`, que dá os mesmos bytes.
+
 ## [0.3.1] - 2027-01-01
 
 ### Alterado

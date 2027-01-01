@@ -20,6 +20,7 @@ import io
 import json
 import os
 import re
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -69,7 +70,18 @@ def serializar(rows: Iterable[Mapping[str, Any] | str]) -> bytes:
 
 
 def comprimir(conteudo: bytes) -> bytes:
-    """``gzip`` sem data nem nome de arquivo (mesmos bytes para o mesmo conteúdo)."""
+    """``gzip`` sem data nem nome de arquivo (mesmos bytes para o mesmo conteúdo).
+
+    .. deprecated::
+        Sai na próxima versão MAJOR. Use ``gzip.GzipFile(fileobj=..., mode="wb",
+        mtime=0, compresslevel=6)``, que dá os mesmos bytes.
+    """
+    warnings.warn(
+        "comprimir está obsoleto e sai na próxima versão MAJOR; use "
+        "gzip.GzipFile(mode='wb', mtime=0, compresslevel=6), que dá os mesmos bytes",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     buffer = io.BytesIO()
     with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0, compresslevel=6) as gz:
         gz.write(conteudo)
