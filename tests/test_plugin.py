@@ -12,6 +12,7 @@ from quantilica.core.exceptions import FetchError
 from quantilica.core.http import HttpClient
 from quantilica.core.manifests import read_manifest_sidecar
 
+from siconfi_fetcher import catalog
 from siconfi_fetcher.bruto import ler_linhas, ultima_versao, verificado_em
 from siconfi_fetcher.catalog import list_datasets
 from siconfi_fetcher.plugin import SiconfiFetcherApp, fetcher
@@ -210,10 +211,12 @@ def test_backfill_exige_o_que_carregar(tmp_path: Path) -> None:
 
 
 def test_sync_do_grupo_pela_cli_e_segunda_rodada_sem_requisicao(
-    app, api: Api, tmp_path: Path
+    app, api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from typer.testing import CliRunner
 
+    # a CLI lista o catálogo pela data real; congelada, a virada do ano não muda a conta
+    monkeypatch.setattr(catalog, "hoje_utc", lambda: AGORA.date())
     api.geradores["dca"] = _linhas_dca
     saida = tmp_path / "bruto"
     runner = CliRunner()
